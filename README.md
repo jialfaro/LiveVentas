@@ -1,11 +1,11 @@
 # LiveVentas — Starter SDD para Codex
-Paquete SDD v0.2 — Rust end-to-end. Nombre provisional. **001 aceptada para continuar el desarrollo local**: Leptos CSR, Worker Rust, Auth BFF, tiendas e incorporación restringida de SELLER. El propietario indicó continuar el 17-12-2026 mientras resuelve el bloqueo de facturación del CI. Linux sigue pendiente; no se declara aprobado. **002 en curso**, con alcance y evidencias en su [plan](specs/002-catalog/plan.md). Sin despliegue ni infraestructura cloud contratada. [Revisión del gate](specs/001-foundation/gate-review.md) · [Validación Linux](specs/001-foundation/ci-linux.md).
+Paquete SDD v0.2 — Rust Full Stack. **001 y 002 verificadas localmente**. LiveVentas incluye Auth, tiendas, catálogo, inventario y clientes. CI Linux sigue pendiente por la incidencia de facturación comunicada el 17-12-2026. Desarrollo local con presupuesto cero. [Revisión 001](specs/001-foundation/gate-review.md) · [Revisión 002](specs/002-catalog/gate-review.md) · [Validación Linux](specs/001-foundation/ci-linux.md).
 
 ## Probar Auth y tiendas 001
 
-Catálogo e inventario (T005) tienen API HTTPS local, migración privada, cuota
-concurrente y ajustes auditados. La interfaz de catálogo y el registro de
-clientes corresponden a T006. [Pruebas y estado T005](specs/002-catalog/session-t005-api.md).
+Después de seleccionar tu tienda, abre **Catálogo** para gestionar variantes y
+stock o **Clientes** para buscar y registrar compradores por alias y canal.
+[Validación local de catálogo y clientes](specs/002-catalog/quickstart.md).
 
 Desde la raíz con las herramientas locales ya instaladas:
 

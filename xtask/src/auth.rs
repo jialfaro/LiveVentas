@@ -134,7 +134,7 @@ pub fn test(root: &Path) -> Result<(), String> {
     let key = config["JWT_SECRET"]
         .as_str()
         .ok_or("Secreto JWT local de pruebas ausente")?;
-    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test catalog --test e2e (solo local)");
+    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test catalog --test catalog_e2e --test e2e (solo local)");
     let result = std::process::Command::new("cargo")
         .args([
             "test",
@@ -147,6 +147,8 @@ pub fn test(root: &Path) -> Result<(), String> {
             "tenancy",
             "--test",
             "catalog",
+            "--test",
+            "catalog_e2e",
             "--test",
             "e2e",
             "--",

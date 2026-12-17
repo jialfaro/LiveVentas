@@ -1,5 +1,6 @@
 //! Reglas de negocio independientes del transporte y persistencia.
 pub mod catalog;
+pub mod customers;
 pub mod inventory;
 
 pub use uuid::Uuid;

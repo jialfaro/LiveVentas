@@ -2,6 +2,7 @@
 use crate::StoreResult;
 use liveventas_domain::{
     catalog::{PriceMinor, ProductName, Sku, VariantLabel},
+    customers::{Channel, CustomerInput},
     inventory::{AdjustmentReason, InventoryBalance},
     Uuid,
 };
@@ -88,7 +89,45 @@ pub struct VariantPage {
     pub max_variants: i32,
 }
 
+#[derive(Clone)]
+pub struct CreateCustomer {
+    pub actor: CatalogActor,
+    pub id: Uuid,
+    pub input: CustomerInput,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct CustomerView {
+    pub id: Uuid,
+    pub channel: String,
+    pub handle: String,
+    pub name: Option<String>,
+    pub contact: Option<String>,
+    pub created_at: String,
+}
+
+pub struct CustomerSearch {
+    pub page: CatalogPage,
+    pub channel: Option<Channel>,
+    pub filter: CustomerFilter,
+}
+
+pub enum CustomerFilter {
+    Contains(String),
+    Exact(String),
+}
+
 pub trait CatalogStore {
+    fn create_customer(
+        &mut self,
+        command: CreateCustomer,
+    ) -> impl Future<Output = StoreResult<CustomerView>>;
+    fn list_customers(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        search: CustomerSearch,
+    ) -> impl Future<Output = StoreResult<Vec<CustomerView>>>;
     fn list_variants(
         &mut self,
         user: Uuid,

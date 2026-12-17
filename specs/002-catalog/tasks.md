@@ -5,8 +5,8 @@ oficial organizada por historias. Fuente: [spec](spec.md), [plan](plan.md),
 [modelo](data-model.md), [contratos](contracts/README.md). Sin extensions.yml/hooks.
 
 Se conservan T005/T006 del backlog; los sufijos identifican pasos de esas tareas,
-no T007+ de otras verticales. **T005 verificada localmente** en dominio, SQL y
-HTTPS. T006 y el gate de 002 siguen pendientes. [Evidencia T005](session-t005-api.md).
+no T007+ de otras verticales. **T005 y T006 verificadas localmente**. CI Linux
+sigue pendiente. [Evidencia de 002](gate-review.md).
 
 ## Fase 1 — Setup
 
@@ -28,7 +28,7 @@ SELLER consulta, SKU único por tienda y carrera por cupo permite un solo ganado
 - [x] T005-E [US1] Añadir pruebas de concurrencia/rollback a crates/persistence/tests/catalog.rs para producto+variante+inventario 0/0, SKU duplicado A/válido B, FREE 20 activas, baja libera cupo, carrera por último cupo y reactivación; probar idempotencia payload igual/distinto y reintento tras revocar membresía.
 - [x] T005-F [US1] Implementar puertos en crates/application/src/catalog.rs y adaptador en crates/persistence/src/catalog.rs: OWNER activo, advisory lock de capacidad por tenant antes del conteo y lectura de plan, snapshots idempotentes, auditoría atómica, desactivar/reactivar sin DELETE; sin UPDATE de planes.
 - [x] T005-G [US1] Extender crates/contracts/src/catalog.rs, contracts/openapi.json y tests/foundation/tests/catalog.rs con contratos estrictos de productos/variantes, normalización, q <=120 caracteres, límite 20/1–50, cursor UUID y errores; añadir handler autenticado/CSRF en apps/api/src/catalog.rs y dispatcher, manteniendo 404 invisible/403 rol/409 cuota o duplicado.
-- [ ] T006-A [US1] Crear apps/web/src/catalog.rs y rutas en apps/web/src/lib.rs: catálogo/búsqueda, precio PEN entero, físico/reservado/disponible y cuota, alta OWNER y desactivar/reactivar; SELLER solo consulta, sin UI de fotos.
+- [x] T006-A [US1] Crear apps/web/src/catalog.rs y rutas en apps/web/src/lib.rs: catálogo/búsqueda, precio PEN entero, físico/reservado/disponible y cuota, alta OWNER y desactivar/reactivar; SELLER solo consulta, sin UI de fotos.
 
 ## Fase 4 — US2 / P1: ajustes (T005 + UI T006)
 
@@ -39,23 +39,23 @@ reducir por debajo de reserved ni duplicarse al reintentar. Solo OWNER.
 - [x] T005-I [US2] Extender crates/persistence/tests/catalog.rs: fixture 5/3 rechaza -3 sin efectos y acepta -2; dos retiros de última unidad, rollback tras UPDATE, idempotencia con snapshot original y SELLER denegado. Test-support no accesible desde API.
 - [x] T005-J [US2] Implementar ajuste en crates/application/src/catalog.rs y crates/persistence/src/catalog.rs: OWNER vigente, inventario FOR UPDATE, variante activa, motivo trim 1–200 sin controles, delta !=0, cálculo Rust y commit conjunto inventario/movimiento/auditoría/clave.
 - [x] T005-K [US2] Extender crates/contracts/src/catalog.rs, contracts/openapi.json, apps/api/src/catalog.rs y tests/foundation/tests/catalog.rs para POST adjustments y GET movements; overflow/insuficiente 409, delta cero 422, CSRF/rol y cross-tenant negativos.
-- [ ] T006-B [US2] Añadir formulario de motivo/ajuste y movimientos en apps/web/src/catalog.rs: reintento misma intención conserva UUID, éxito refresca disponible, conflicto no pierde formulario; no autorización basada solo en ocultar controles.
+- [x] T006-B [US2] Añadir formulario de motivo/ajuste y movimientos en apps/web/src/catalog.rs: reintento misma intención conserva UUID, éxito refresca disponible, conflicto no pierde formulario; no autorización basada solo en ocultar controles.
 
 ## Fase 5 — US3 / P2: clientes (T006)
 
 Prueba independiente: alias/canal duplicado exige reutilizar registro; no altera
 contacto, mientras otra tienda puede registrar el mismo alias sin filtraciones.
 
-- [ ] T006-C [US3] Escribir pruebas de normalización trim+lowercase Unicode de alias 1–80 caracteres sin controles, canal TIKTOK/INSTAGRAM/WHATSAPP/MANUAL, nombre opcional trim 1–120/contacto opcional trim 1–80 sin controles en crates/domain/tests/customers.rs; implementar crates/domain/src/customers.rs.
-- [ ] T006-D [US3] Extender crates/persistence/tests/catalog.rs y tests/foundation/tests/catalog.rs: duplicado normalizado 409, otro canal/tenant válido, búsqueda literal paginada, OWNER/SELLER activos, cliente ajeno/inactivo invisible y replay sin sobrescritura.
-- [ ] T006-E [US3] Implementar alta/consulta cliente en crates/application/src/catalog.rs, crates/persistence/src/catalog.rs, crates/contracts/src/catalog.rs, contracts/openapi.json y apps/api/src/catalog.rs: idempotencia, UNIQUE tenant/canal/alias, parámetros escapados, sin edición/borrado.
-- [ ] T006-F [US3] Añadir vista clientes a apps/web/src/catalog.rs: búsqueda alias/canal, alta con contacto opcional, selección explícita del existente tras duplicado, sin contactos reales ni PII en logs.
+- [x] T006-C [US3] Escribir pruebas de normalización trim+lowercase Unicode de alias 1–80 caracteres sin controles, canal TIKTOK/INSTAGRAM/WHATSAPP/MANUAL, nombre opcional trim 1–120/contacto opcional trim 1–80 sin controles en crates/domain/tests/customers.rs; implementar crates/domain/src/customers.rs.
+- [x] T006-D [US3] Extender crates/persistence/tests/catalog.rs y tests/foundation/tests/catalog.rs: duplicado normalizado 409, otro canal/tenant válido, búsqueda literal paginada, OWNER/SELLER activos, cliente ajeno/inactivo invisible y replay sin sobrescritura.
+- [x] T006-E [US3] Implementar alta/consulta cliente en crates/application/src/catalog.rs, crates/persistence/src/catalog.rs, crates/contracts/src/catalog.rs, contracts/openapi.json y apps/api/src/catalog.rs: idempotencia, UNIQUE tenant/canal/alias, parámetros escapados, sin edición/borrado.
+- [x] T006-F [US3] Añadir vista clientes a apps/web/src/catalog.rs: búsqueda alias/canal, alta con contacto opcional, selección explícita del existente tras duplicado, sin contactos reales ni PII en logs.
 
 ## Fase 6 — Verificación transversal y gate
 
-- [ ] T006-G Ampliar apps/web/tests/components.rs y tests/foundation/tests/catalog_e2e.rs: tres historias reales en desktop/móvil 390 px, teclado/foco, carga/error/vacío/cuota, regresión 001 y runtime sin errores; automatización Rust con WebDriver existente sin scripts JS propios.
-- [ ] T006-H Integrar suites nuevas en xtask/src/auth.rs y .github/workflows/ci.yml sin deploy ni ejecución remota durante bloqueo; ejecutar checks/clippy/tests por target, builds Trunk/Worker, OpenAPI, Data API y stack limpio real. Actualizar specs/002-catalog/quickstart.md y evidencia, registrar auditoría y CI diferida sin aprobarlas por inferencia.
-- [ ] T006-I Revisar gate completo y resultados en specs/002-catalog/gate-review.md; mantener 003 cerrada, CI pendiente explícita y sin despliegue. No marcar T005/T006 completas antes de las historias y evidencias correspondientes.
+- [x] T006-G Ampliar apps/web/tests/components.rs y tests/foundation/tests/catalog_e2e.rs: tres historias reales en desktop/móvil 390 px, teclado/foco, carga/error/vacío/cuota, regresión 001 y runtime sin errores; automatización Rust con WebDriver existente sin scripts JS propios.
+- [x] T006-H Integrar suites nuevas en xtask/src/auth.rs y .github/workflows/ci.yml sin deploy ni ejecución remota durante bloqueo; ejecutar checks/clippy/tests por target, builds Trunk/Worker, OpenAPI, Data API y stack limpio real. Actualizar specs/002-catalog/quickstart.md y evidencia, registrar auditoría y CI diferida sin aprobarlas por inferencia.
+- [x] T006-I Revisar gate completo y resultados en specs/002-catalog/gate-review.md; mantener 003 cerrada, CI pendiente explícita y sin despliegue. No marcar T005/T006 completas antes de las historias y evidencias correspondientes.
 
 ## Dependencias y entrega incremental
 

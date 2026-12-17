@@ -6,17 +6,47 @@ use serde_json::{json, Value};
 use wasm_bindgen_futures::JsFuture;
 
 #[derive(Clone, Copy)]
-struct Client {
+pub(crate) struct Client {
     csrf: RwSignal<String>,
 }
+pub(crate) struct ClientError {
+    pub status: Option<u16>,
+    pub message: String,
+}
+impl From<&str> for ClientError {
+    fn from(message: &str) -> Self {
+        Self {
+            status: None,
+            message: message.into(),
+        }
+    }
+}
 impl Client {
-    async fn call(
+    pub(crate) fn new() -> Self {
+        Self {
+            csrf: RwSignal::new(String::new()),
+        }
+    }
+
+    pub(crate) async fn call(
         self,
         method: &str,
         path: &str,
         body: Option<Value>,
         key: Option<String>,
     ) -> Result<Value, String> {
+        self.call_response(method, path, body, key)
+            .await
+            .map_err(|error| error.message)
+    }
+
+    pub(crate) async fn call_response(
+        self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        key: Option<String>,
+    ) -> Result<Value, ClientError> {
         let init = web_sys::RequestInit::new();
         init.set_method(method);
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
@@ -30,9 +60,10 @@ impl Client {
             .set("Content-Type", "application/json")
             .map_err(|_| "Error de solicitud")?;
         if method != "GET" {
+            let token = self.csrf.try_get_untracked().ok_or("La vista cambió")?;
             request
                 .headers()
-                .set("X-CSRF-Token", &self.csrf.get_untracked())
+                .set("X-CSRF-Token", &token)
                 .map_err(|_| "Error de solicitud")?;
         }
         if let Some(key) = key {
@@ -48,7 +79,7 @@ impl Client {
             .dyn_into()
             .map_err(|_| "Respuesta inesperada")?;
         if let Ok(Some(token)) = response.headers().get("X-CSRF-Token") {
-            self.csrf.set(token);
+            self.csrf.try_set(token);
         }
         let text = JsFuture::from(response.text().map_err(|_| "Respuesta inesperada")?)
             .await
@@ -58,17 +89,20 @@ impl Client {
         let result: Value =
             serde_json::from_str(&text).map_err(|_| "Respuesta inesperada del servicio")?;
         if !response.ok() {
-            return Err(result["message"]
-                .as_str()
-                .unwrap_or("No se pudo completar la operación")
-                .into());
+            return Err(ClientError {
+                status: Some(response.status()),
+                message: result["message"]
+                    .as_str()
+                    .unwrap_or("No se pudo completar la operación")
+                    .into(),
+            });
         }
         if let Some(token) = result["csrf_token"].as_str() {
-            self.csrf.set(token.into());
+            self.csrf.try_set(token.into());
         }
         Ok(result)
     }
-    async fn session(self) -> Result<Value, String> {
+    pub(crate) async fn session(self) -> Result<Value, String> {
         match self.call("GET", "/v1/auth/session", None, None).await {
             Ok(session) => Ok(session),
             Err(_) => {
@@ -83,9 +117,7 @@ impl Client {
 pub fn Console() -> impl IntoView {
     let location = use_location();
     let navigate = StoredValue::new_local(use_navigate());
-    let client = Client {
-        csrf: RwSignal::new(String::new()),
-    };
+    let client = Client::new();
     let busy = RwSignal::new(true);
     let authenticated = RwSignal::new(false);
     let message = RwSignal::new(String::new());
@@ -367,6 +399,12 @@ pub fn Console() -> impl IntoView {
                 <Show when=move || location.pathname.get().starts_with("/tiendas/")>
                     <Show when=move || selected.get().is_some()>
                         <h1 id="selected-store">{move || selected.get().map(|(_,name,_)|name).unwrap_or_default()}</h1>
+                        {move || selected.get().map(|(id, _, _)| view! {
+                            <nav aria-label="Operaciones de tienda">
+                                <a id="open-catalog" href=format!("/tiendas/{id}/catalogo")>"Catálogo"</a>
+                                <a id="open-customers" href=format!("/tiendas/{id}/clientes")>"Clientes"</a>
+                            </nav>
+                        })}
                         <p>{move || subscription.get()}</p><p>"Tu rol: "{move || selected.get().map(|(_,_,role)|role_label(&role)).unwrap_or_default()}</p>
                         <Show when=move || owner.get()>
                             <h2>"Añadir vendedor"</h2><p>"Solo usuarios registrados, por UUID. No se envían invitaciones. FREE no tiene cupos adicionales."</p>

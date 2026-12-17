@@ -1,7 +1,8 @@
 # Validación local — 002
 
-Estado: dominio, persistencia y API de catálogo/inventario verificados localmente.
-La UI y el flujo de clientes corresponden a T006.
+Catálogo, inventario y clientes se pueden usar en el stack local. Entra a
+`/tiendas`, selecciona una tienda y abre **Catálogo** o **Clientes**. Sigue el
+[arranque HTTPS de 001](../001-foundation/quickstart.md) y usa datos sintéticos.
 
 ## Entorno existente
 
@@ -34,8 +35,8 @@ Esto no valida RLS, cuota concurrente ni persistencia de 002.
 
 ## Escenarios del gate 002
 
-Alta, cuota, ajuste, aislamiento e idempotencia tienen evidencia en PostgreSQL y
-por HTTPS. El gate completo incluye clientes y las pruebas de interfaz de T006.
+Alta, cuota, ajuste, aislamiento, reutilización de clientes e idempotencia se
+verifican en PostgreSQL, por HTTPS y con la interfaz de escritorio/móvil.
 
 1. Aplicar migración nueva mediante ejecutor Rust/ledger y repetir desde stack
    vacío con SQL presente desde antes de start. No resetear ni borrar volúmenes
@@ -60,11 +61,11 @@ por HTTPS. El gate completo incluye clientes y las pruebas de interfaz de T006.
    desactivación/reactivación y cliente/reutilización; teclado y estados. E2E Rust,
    componentes Wasm, errores runtime y endpoints/API sin fallback HTML.
 
-Para ejecutar las pruebas HTTPS de catálogo junto con la regresión 001, usa
+Para ejecutar las pruebas HTTPS y de navegador de catálogo y clientes junto con la regresión 001, usa
 `cargo xtask test-auth` con Docker y el entorno local preparados. El harness
 inicia y detiene el Worker y ChromeDriver, y usa usuarios sintéticos. La prueba
 del contrato se ejecuta con `cargo test --locked -p liveventas-foundation-tests --test openapi`.
-Los resultados están en [session-t005-api.md](session-t005-api.md).
+Los resultados están en [gate-review.md](gate-review.md).
 
 ## CI aplazada
 

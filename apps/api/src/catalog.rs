@@ -8,11 +8,12 @@ use liveventas_application::{catalog::*, StoreError};
 use liveventas_contracts::{catalog::*, ErrorCode};
 use liveventas_domain::{
     catalog::{PriceMinor, ProductName, Sku, VariantLabel},
+    customers::{Channel, CustomerInput},
     inventory::AdjustmentReason,
     Uuid,
 };
 use liveventas_persistence::catalog::PgCatalog;
-use worker::{Context, Env, Request, Response};
+use worker::{Context, Env, Method, Request, Response};
 
 fn variant_dto(view: VariantView) -> VariantResponse {
     VariantResponse {
@@ -76,12 +77,29 @@ fn uuid(value: &str) -> AppResult<Uuid> {
     Uuid::parse_str(value).map_err(|_| Failure::invalid())
 }
 
-fn search(req: &Request, variant_filters: bool) -> AppResult<VariantSearch> {
+#[derive(PartialEq, Eq)]
+enum Filters {
+    Variants,
+    Movements,
+    Customers,
+}
+
+struct Query {
+    page: CatalogPage,
+    active: bool,
+    query: String,
+    channel: Option<Channel>,
+    handle: Option<String>,
+}
+
+fn search(req: &Request, filters: Filters) -> AppResult<Query> {
     let url = req.url()?;
     let mut limit = None;
     let mut after = None;
     let mut query = None;
     let mut active = None;
+    let mut channel = None;
+    let mut handle = None;
     for (key, value) in url.query_pairs() {
         match key.as_ref() {
             "limit" if limit.is_none() => {
@@ -97,27 +115,49 @@ fn search(req: &Request, variant_filters: bool) -> AppResult<VariantSearch> {
                     .map_err(|_| Failure::invalid())?;
                 after = Some(Uuid::from_slice(&value).map_err(|_| Failure::invalid())?);
             }
-            "active" if variant_filters && active.is_none() => {
+            "active" if filters == Filters::Variants && active.is_none() => {
                 active = Some(value.parse::<bool>().map_err(|_| Failure::invalid())?);
             }
-            "q" if variant_filters && query.is_none() => {
+            "q" if filters != Filters::Movements && query.is_none() && handle.is_none() => {
                 let value = value.trim();
                 if value.chars().count() > 120 || value.chars().any(char::is_control) {
                     return Err(failure(StoreError::Invalid));
                 }
                 query = Some(value.to_owned());
             }
+            "channel" if filters == Filters::Customers && channel.is_none() => {
+                channel = Some(Channel::new(&value).map_err(|_| Failure::invalid())?);
+            }
+            "handle" if filters == Filters::Customers && handle.is_none() && query.is_none() => {
+                handle = Some(
+                    liveventas_domain::customers::normalize_handle(&value)
+                        .map_err(|_| failure(StoreError::Invalid))?,
+                );
+            }
             _ => return Err(Failure::invalid()),
         }
     }
-    Ok(VariantSearch {
+    Ok(Query {
         page: CatalogPage {
             after: after.unwrap_or(Uuid::nil()),
             limit: limit.unwrap_or(20) + 1,
         },
         active: active.unwrap_or(true),
         query: query.unwrap_or_default(),
+        channel,
+        handle,
     })
+}
+
+fn customer_dto(view: CustomerView) -> CustomerResponse {
+    CustomerResponse {
+        id: view.id,
+        channel: view.channel,
+        handle: view.handle,
+        name: view.name,
+        contact: view.contact,
+        created_at: view.created_at,
+    }
 }
 
 fn finish_page<T>(items: &mut Vec<T>, fetch_limit: i64, id: impl Fn(&T) -> Uuid) -> Option<String> {
@@ -155,6 +195,50 @@ pub async fn handle(
     };
 
     match &segments[4..] {
+        ["customers"] if req.method() == Method::Post => {
+            let actor = actor(req)?;
+            let data: CreateCustomerRequest = body(req).await?;
+            let input = CustomerInput::new(
+                &data.channel,
+                &data.handle,
+                data.name.as_deref(),
+                data.contact.as_deref(),
+            )
+            .map_err(|_| failure(StoreError::Invalid))?;
+            let view = store.create_customer(CreateCustomer { actor, id: Uuid::new_v4(), input })
+                .await.map_err(|error| if error == StoreError::Conflict {
+                    Failure { status: 409, code: ErrorCode::Conflict, message: "Ya existe un cliente con ese alias y canal, o cambió la solicitud. Busca el registro existente." }
+                } else { failure(error) })?;
+            json(&customer_dto(view), 201)
+        }
+        ["customers"] => {
+            let query = search(req, Filters::Customers)?;
+            let limit = query.page.limit;
+            let filter = match query.handle {
+                Some(handle) => CustomerFilter::Exact(handle),
+                None => CustomerFilter::Contains(query.query),
+            };
+            let mut items = store
+                .list_customers(
+                    user,
+                    tenant,
+                    CustomerSearch {
+                        page: query.page,
+                        channel: query.channel,
+                        filter,
+                    },
+                )
+                .await
+                .map_err(failure)?;
+            let next_cursor = finish_page(&mut items, limit, |view| view.id);
+            json(
+                &CustomerList {
+                    items: items.into_iter().map(customer_dto).collect(),
+                    next_cursor,
+                },
+                200,
+            )
+        }
         ["products"] => {
             let actor = actor(req)?;
             let data: CreateProductRequest = body(req).await?;
@@ -189,7 +273,12 @@ pub async fn handle(
             json(&variant_dto(view), 201)
         }
         ["variants"] => {
-            let search = search(req, true)?;
+            let query = search(req, Filters::Variants)?;
+            let search = VariantSearch {
+                page: query.page,
+                active: query.active,
+                query: query.query,
+            };
             let limit = search.page.limit;
             let mut page = store
                 .list_variants(user, tenant, search)
@@ -240,7 +329,7 @@ pub async fn handle(
         }
         ["variants", variant, "movements"] => {
             let variant = uuid(variant)?;
-            let page = search(req, false)?.page;
+            let page = search(req, Filters::Movements)?.page;
             let limit = page.limit;
             let mut items = store
                 .list_movements(user, tenant, variant, page)

@@ -17,6 +17,8 @@ fn main() {
                     <Route path=path!("/onboarding") view=liveventas_web::console::Console />
                     <Route path=path!("/tiendas") view=liveventas_web::console::Console />
                     <Route path=path!("/tiendas/:tenant_id") view=liveventas_web::console::Console />
+                    <Route path=path!("/tiendas/:tenant_id/catalogo") view=liveventas_web::catalog::Catalog />
+                    <Route path=path!("/tiendas/:tenant_id/clientes") view=liveventas_web::catalog::Customers />
                 </Routes>
             </Router>
         }

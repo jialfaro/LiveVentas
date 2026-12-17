@@ -21,6 +21,7 @@ fn allowed_methods(path: &str) -> Option<&'static str> {
                     "POST"
                 }
                 ["", "v1", "tenants", id, "variants"] if !id.is_empty() => "GET",
+                ["", "v1", "tenants", id, "customers"] if !id.is_empty() => "GET, POST",
                 ["", "v1", "tenants", id, "variants", variant]
                     if !id.is_empty() && !variant.is_empty() =>
                 {

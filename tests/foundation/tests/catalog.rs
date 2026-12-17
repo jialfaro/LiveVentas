@@ -344,3 +344,118 @@ fn free_quota_is_enforced_by_api_and_released_on_deactivation() {
     );
     browser.call("POST", "/v1/auth/logout", None);
 }
+
+#[test]
+fn customer_aliases_are_reusable_within_their_channel_and_private_to_the_store() {
+    let mut owner = Browser::default();
+    let mut member = Browser::default();
+    support::signup(&mut owner);
+    let (_, _, member_id) = support::signup(&mut member);
+    let tenant = endpoint_tenant(&owner);
+    let root = format!("/v1/tenants/{tenant}");
+    let customers = format!("{root}/customers");
+    let other_store = endpoint_tenant(&member);
+    let body = json!({"handle":"  @ÁLVARO_1  ","channel":"MANUAL","contact":"Contacto sintético"});
+    let key = Uuid::new_v4();
+    let first = write_as(&owner, "POST", &customers, body.clone(), key);
+    assert_eq!(first.status, 201);
+    assert_eq!(first.body["handle"], "@álvaro_1");
+    let equivalent =
+        json!({"handle":"@álvaro_1","channel":"MANUAL","contact":"Contacto sintético"});
+    let replay = write_as(&owner, "POST", &customers, equivalent, key);
+    assert_eq!(replay.status, 201);
+    assert_eq!(replay.body, first.body);
+    let modified = json!({"handle":"@álvaro_1","channel":"MANUAL","contact":"Otro contacto"});
+    expect_error(
+        write_as(&owner, "POST", &customers, modified.clone(), key),
+        409,
+        "CONFLICT",
+    );
+    expect_error(write(&owner, "POST", &customers, modified), 409, "CONFLICT");
+    let by_alias = owner.call(
+        "GET",
+        &format!("{customers}?handle=%40%C3%81LVARO_1&channel=MANUAL"),
+        None,
+    );
+    assert_eq!(by_alias.status, 200);
+    assert_eq!(by_alias.body["items"][0], first.body);
+    expect_error(member.call("GET", &customers, None), 404, "NOT_FOUND");
+    expect_error(
+        write(&member, "POST", &customers, body.clone()),
+        404,
+        "NOT_FOUND",
+    );
+    assert_eq!(
+        write(
+            &member,
+            "POST",
+            &format!("/v1/tenants/{other_store}/customers"),
+            body
+        )
+        .status,
+        201
+    );
+    assert_eq!(
+        write(
+            &owner,
+            "POST",
+            &customers,
+            json!({"handle":"@álvaro_1","channel":"WHATSAPP"})
+        )
+        .status,
+        201
+    );
+    assert_eq!(
+        write(
+            &owner,
+            "POST",
+            &customers,
+            json!({"handle":"distinto","channel":"MANUAL"})
+        )
+        .status,
+        201
+    );
+    let list = owner.call("GET", &format!("{customers}?q=_&limit=1"), None);
+    assert_eq!(list.status, 200);
+    let cursor = list.body["next_cursor"].as_str().unwrap();
+    let tail = owner.call(
+        "GET",
+        &format!("{customers}?q=_&limit=1&cursor={cursor}"),
+        None,
+    );
+    assert_eq!(tail.status, 200);
+    assert!(tail.body["next_cursor"].is_null());
+    assert_ne!(list.body["items"][0]["id"], tail.body["items"][0]["id"]);
+    expect_error(
+        owner.call("GET", &format!("{customers}?q=uno&handle=dos"), None),
+        400,
+        "INVALID_REQUEST",
+    );
+    let tenant = Uuid::parse_str(&tenant).unwrap();
+    support::fixture_plan(tenant);
+    assert_eq!(
+        write(
+            &owner,
+            "POST",
+            &format!("{root}/memberships"),
+            json!({"user_id":member_id})
+        )
+        .status,
+        201
+    );
+    assert_eq!(member.call("GET", &customers, None).status, 200);
+    assert_eq!(
+        write(
+            &member,
+            "POST",
+            &customers,
+            json!({"handle":"cliente de vendedor","channel":"TIKTOK"})
+        )
+        .status,
+        201
+    );
+    support::fixture_deactivate(tenant, member_id);
+    expect_error(member.call("GET", &customers, None), 404, "NOT_FOUND");
+    owner.call("POST", "/v1/auth/logout", None);
+    member.call("POST", "/v1/auth/logout", None);
+}

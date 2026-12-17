@@ -661,3 +661,64 @@ async fn creation_and_reactivation_compete_for_the_same_last_slot() {
         "20"
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn concurrent_customer_alias_is_unique_and_revoked_seller_cannot_replay() {
+    use liveventas_domain::customers::{Channel, CustomerInput};
+    let t = tenant().await;
+    seller(t);
+    let mut owner = connect().await;
+    let mut assistant = connect().await;
+    let make = |user, alias| {
+        let mut actor = actor(t);
+        actor.user = user;
+        CreateCustomer {
+            actor,
+            id: Uuid::new_v4(),
+            input: CustomerInput::new("MANUAL", alias, None, Some("Contacto sintético")).unwrap(),
+        }
+    };
+    let a = make(user(1), "@ÁNA");
+    let b = make(user(3), " @ána ");
+    let mut a_store = PgCatalog::new(&mut owner);
+    let mut b_store = PgCatalog::new(&mut assistant);
+    let (a_result, b_result) = tokio::join!(a_store.create_customer(a), b_store.create_customer(b));
+    assert!(matches!(
+        (&a_result, &b_result),
+        (Ok(_), Err(StoreError::Conflict)) | (Err(StoreError::Conflict), Ok(_))
+    ));
+    let seller_command = make(user(3), "propio");
+    let saved = b_store
+        .create_customer(seller_command.clone())
+        .await
+        .unwrap();
+    assert!(b_store
+        .create_customer(seller_command.clone())
+        .await
+        .is_ok_and(|row| row == saved));
+    let search = || CustomerSearch {
+        page: CatalogPage {
+            after: Uuid::nil(),
+            limit: 20,
+        },
+        channel: Some(Channel::Manual),
+        filter: CustomerFilter::Exact("@Ána".into()),
+    };
+    assert_eq!(
+        b_store
+            .list_customers(user(3), t, search())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(matches!(
+        a_store.list_customers(user(2), t, search()).await,
+        Err(StoreError::NotFound)
+    ));
+    admin(&format!("UPDATE liveventas_private.memberships SET status='INACTIVE' WHERE tenant_id='{t}' AND user_id='{}';",user(3)));
+    assert!(matches!(
+        b_store.create_customer(seller_command).await,
+        Err(StoreError::NotFound)
+    ));
+}

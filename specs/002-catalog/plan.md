@@ -2,8 +2,8 @@
 
 **Rama**: `002-catalog` · **Fecha**: 2026-12-17 · **Spec**: [spec.md](spec.md)
 
-T005 verificada localmente en dominio, PostgreSQL y HTTP. T006 contiene la
-interfaz de catálogo y el flujo de clientes. [Evidencia de la API](session-t005-api.md).
+T005 y T006 verificadas localmente en dominio, PostgreSQL, HTTP y Chrome de
+escritorio/móvil. CI Linux sigue pendiente. [Revisión de 002](gate-review.md).
 
 Generado con el flujo `speckit.plan` de Spec Kit 1.2.2.dev0 (integración generic),
 plantilla inicializada con `setup-plan.sh --json`. No se reinstala Spec Kit.

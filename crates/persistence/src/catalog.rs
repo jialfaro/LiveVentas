@@ -88,6 +88,16 @@ fn movement(row: &Row) -> StoreResult<MovementView> {
         created_at: row.get("result_created_at"),
     })
 }
+fn customer(row: &Row) -> StoreResult<CustomerView> {
+    Ok(CustomerView {
+        id: id(row, "customer_id")?,
+        channel: row.get("channel"),
+        handle: row.get("handle"),
+        name: row.get("name"),
+        contact: row.get("contact"),
+        created_at: row.get("result_created_at"),
+    })
+}
 async fn begin<'a>(
     client: &'a mut Client,
     actor: CatalogActor,
@@ -113,10 +123,23 @@ async fn begin<'a>(
     .await?;
     let rows=tx.query_typed("SELECT role FROM liveventas_private.memberships WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",&[(&actor.tenant.to_string(),Type::TEXT),(&actor.user.to_string(),Type::TEXT)]).await.map_err(db)?;
     let own = rows.first().ok_or(StoreError::NotFound)?;
-    if own.get::<_, &str>(0) != "OWNER" {
+    let role = own.get::<_, &str>(0);
+    if role != "OWNER" && !(role == "SELLER" && operation == "CREATE_CUSTOMER") {
         return Err(StoreError::Forbidden);
     }
-    let rows=tx.query_typed(r#"SELECT request_hash,product_id::text,variant_id::text,movement_id::text,actor_id::text,product_name,sku,size,color,price_minor,active,on_hand,reserved,delta_on_hand,reason,to_char(result_created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at FROM liveventas_private.catalog_requests WHERE tenant_id=$1::uuid AND actor_id=$2::uuid AND operation=$3 AND key=$4::uuid"#,&[(&actor.tenant.to_string(),Type::TEXT),(&actor.user.to_string(),Type::TEXT),(&operation,Type::TEXT),(&actor.key.to_string(),Type::TEXT)]).await.map_err(db)?;
+    let rows = tx.query_typed(
+        r#"SELECT request_hash,product_id::text,variant_id::text,movement_id::text,actor_id::text,
+                  product_name,sku,size,color,price_minor,active,on_hand,reserved,delta_on_hand,reason,
+                  customer_id::text,customer_channel AS channel, customer_handle AS handle,
+                  customer_name AS name, customer_contact AS contact,
+                  to_char(result_created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
+           FROM liveventas_private.catalog_requests
+           WHERE tenant_id=$1::uuid AND actor_id=$2::uuid AND operation=$3 AND key=$4::uuid"#,
+        &[
+            (&actor.tenant.to_string(), Type::TEXT), (&actor.user.to_string(), Type::TEXT),
+            (&operation, Type::TEXT), (&actor.key.to_string(), Type::TEXT),
+        ],
+    ).await.map_err(db)?;
     let prior = rows.into_iter().next();
     if prior
         .as_ref()
@@ -230,6 +253,90 @@ async fn remember_variant(
     Ok(())
 }
 impl CatalogStore for PgCatalog<'_> {
+    async fn create_customer(&mut self, command: CreateCustomer) -> StoreResult<CustomerView> {
+        let data = command.input;
+        let channel = data.channel().as_str();
+        let handle = data.handle();
+        let name = data.name();
+        let contact = data.contact();
+        let hash = canonical(&[channel, handle, name.unwrap_or(""), contact.unwrap_or("")]);
+        let op = "CREATE_CUSTOMER";
+        let actor = command.actor;
+        let (tx, prior) = begin(self.client, actor, op, &hash).await?;
+        if let Some(row) = prior {
+            let result = customer(&row)?;
+            tx.commit().await.map_err(db)?;
+            return Ok(result);
+        }
+        let rows = tx.query_typed(
+            r#"INSERT INTO liveventas_private.customers(id,tenant_id,channel,handle,name,contact)
+               VALUES($1::uuid,$2::uuid,$3,$4,$5,$6)
+               RETURNING id::text AS customer_id,channel,handle,name,contact,
+                  to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at"#,
+            &[
+                (&command.id.to_string(), Type::TEXT), (&actor.tenant.to_string(), Type::TEXT),
+                (&channel, Type::TEXT), (&handle, Type::TEXT), (&name, Type::TEXT), (&contact, Type::TEXT),
+            ],
+        ).await.map_err(db)?;
+        let result = customer(rows.first().ok_or(StoreError::Unavailable)?)?;
+        audit(&tx, actor, op).await?;
+        tx.query_typed(
+            "INSERT INTO liveventas_private.catalog_requests(
+                tenant_id,actor_id,operation,key,request_hash,response_code,customer_id,
+                customer_channel,customer_handle,customer_name,customer_contact,result_created_at)
+             VALUES($1::uuid,$2::uuid,'CREATE_CUSTOMER',$3::uuid,$4,201,$5::uuid,$6,$7,$8,$9,$10::timestamptz)",
+            &[
+                (&actor.tenant.to_string(), Type::TEXT), (&actor.user.to_string(), Type::TEXT),
+                (&actor.key.to_string(), Type::TEXT), (&hash, Type::TEXT),
+                (&result.id.to_string(), Type::TEXT), (&channel, Type::TEXT), (&handle, Type::TEXT),
+                (&name, Type::TEXT), (&contact, Type::TEXT), (&result.created_at, Type::TEXT),
+            ],
+        ).await.map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(result)
+    }
+
+    async fn list_customers(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        search: CustomerSearch,
+    ) -> StoreResult<Vec<CustomerView>> {
+        if !(1..=51).contains(&search.page.limit) {
+            return Err(StoreError::Invalid);
+        }
+        let (value, exact) = match search.filter {
+            CustomerFilter::Contains(query) => {
+                if query.chars().count() > 120 || query.chars().any(char::is_control) {
+                    return Err(StoreError::Invalid);
+                }
+                (search_pattern(&query.to_lowercase()), false)
+            }
+            CustomerFilter::Exact(handle) => (
+                liveventas_domain::customers::normalize_handle(&handle)
+                    .map_err(|_| StoreError::Invalid)?,
+                true,
+            ),
+        };
+        let tx = read_catalog(self.client, user, tenant).await?;
+        let rows = tx.query_typed(
+            r#"SELECT id::text AS customer_id, channel,handle,name,contact,
+                  to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
+               FROM liveventas_private.customers
+               WHERE tenant_id=$1::uuid AND id>$2::uuid AND ($3::text IS NULL OR channel=$3)
+                 AND CASE WHEN $4 THEN handle=$5 ELSE handle LIKE $5 ESCAPE '!' END
+               ORDER BY id LIMIT $6"#,
+            &[
+                (&tenant.to_string(), Type::TEXT), (&search.page.after.to_string(), Type::TEXT),
+                (&search.channel.map(|channel| channel.as_str()), Type::TEXT),
+                (&exact, Type::BOOL), (&value, Type::TEXT), (&search.page.limit, Type::INT8),
+            ],
+        ).await.map_err(db)?;
+        let result = rows.iter().map(customer).collect::<StoreResult<Vec<_>>>()?;
+        tx.commit().await.map_err(db)?;
+        Ok(result)
+    }
+
     async fn list_variants(
         &mut self,
         user: Uuid,

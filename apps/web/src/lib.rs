@@ -1,5 +1,6 @@
 #![cfg(feature = "browser")]
 use leptos::prelude::*;
+pub mod catalog;
 pub mod console;
 
 #[component]

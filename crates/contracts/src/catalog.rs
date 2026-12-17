@@ -77,3 +77,30 @@ pub struct MovementList {
     pub items: Vec<MovementResponse>,
     pub next_cursor: Option<String>,
 }
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateCustomerRequest {
+    pub channel: String,
+    pub handle: String,
+    pub name: Option<String>,
+    pub contact: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CustomerResponse {
+    pub id: Uuid,
+    pub channel: String,
+    pub handle: String,
+    pub name: Option<String>,
+    pub contact: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomerList {
+    pub items: Vec<CustomerResponse>,
+    pub next_cursor: Option<String>,
+}

@@ -1,8 +1,7 @@
 # Contratos — 002
 
-Las seis operaciones de catálogo e inventario están disponibles en desarrollo
-local. Las dos operaciones de clientes están previstas para T006. El contrato
-canónico está en `contracts/openapi.json`, con DTO Rust en
+Las ocho operaciones de catálogo, inventario y clientes están disponibles en desarrollo
+local. El contrato canónico está en `contracts/openapi.json`, con DTO Rust en
 `crates/contracts/src/catalog.rs`.
 
 ## Transporte y seguridad
@@ -23,7 +22,7 @@ No aceptar actor, rol, reserved, disponible, plan ni tenant_id en body.
 | POST /variants/{variant_id}/adjustments | delta_on_hand:i64 no cero, reason | 201 movimiento+balance; OWNER |
 | GET /variants/{variant_id}/movements | limit?,cursor? | 200 items/next_cursor; OWNER/SELLER |
 | POST /customers | channel,handle,name?,contact? | 201 cliente; OWNER/SELLER |
-| GET /customers | q?,channel?,limit?,cursor? | 200 items/next_cursor; OWNER/SELLER |
+| GET /customers | q? o handle?, channel?, limit?, cursor? | 200 items/next_cursor; OWNER/SELLER |
 
 Precios/cantidades enteros i64; UI usa serde Rust sobre texto JSON, sin parseo
 numérico JS/float. Normalización y límites exactos en [modelo](../data-model.md).
@@ -39,8 +38,9 @@ membresía/rol vigentes. Clave igual y payload distinto: 409 Conflict. Delta cer
 precio negativo, SKU o motivo inválido: 422 ValidationFailed; formato JSON
 inválido, campo desconocido o clave/cursor inválido: 400 InvalidRequest. Overflow de
 ajuste o físico por debajo de reservado: 409 Conflict; cuota: 409 CapacityExceeded.
-SKU o cliente duplicado: 409 Conflict sin datos ajenos. La UI busca el alias en
-su propia tienda y propone reutilizarlo, sin sobrescribir datos en un 409.
+SKU o cliente duplicado: 409 Conflict. La UI busca el alias exacto con
+`handle` y `channel` en la tienda activa y ofrece seleccionar el registro existente.
+`q` sirve para búsqueda parcial literal y es excluyente con `handle`.
 
 401 sin sesión; 403 SELLER en escritura OWNER; 404 tienda/recurso invisible o
 inactivo por membresía (no confundir con variante desactivada, que sigue visible
@@ -48,7 +48,7 @@ con filtro); 403 CsrfRejected; 429 RateLimited; 503 Unavailable saneado. No vari
 mensaje para confirmar existencia ajena. No rutas DELETE ni cambio de precio en
 este incremento; no rutas de fotos, órdenes, reservas, pagos o planes.
 
-## UI prevista
+## UI local
 
 `/tiendas/:tenant_id/catalogo` y `/tiendas/:tenant_id/clientes`, desde selector
 001. Catálogo: buscar SKU/nombre, precio PEN, físico/reservado/disponible y cuota;

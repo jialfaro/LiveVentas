@@ -60,3 +60,19 @@ fn login_labels_and_keyboard_focus_are_accessible() {
     drop(handle);
     host.remove();
 }
+
+#[wasm_bindgen_test]
+fn price_entry_preserves_exact_centimos_and_rejects_overflow() {
+    use liveventas_web::catalog::parse_price;
+    for (text, cents) in [
+        (" 49,90 ", 4990),
+        ("1.2", 120),
+        ("0", 0),
+        ("92233720368547758.07", i64::MAX),
+    ] {
+        assert_eq!(parse_price(text), Some(cents));
+    }
+    for text in ["-1", "1.234", "12,00.5", "1e2", "92233720368547758.08"] {
+        assert_eq!(parse_price(text), None);
+    }
+}
