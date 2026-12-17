@@ -12,6 +12,7 @@ struct Driver {
 impl Driver {
     fn new(mobile: bool) -> Self {
         let mut capabilities = json!({"capabilities":{"alwaysMatch":{"browserName":"chrome","acceptInsecureCerts":true,"goog:chromeOptions":{"args":["--headless=new","--disable-dev-shm-usage","--no-sandbox"]}}}});
+        capabilities["capabilities"]["alwaysMatch"]["goog:loggingPrefs"] = json!({"browser":"ALL"});
         if mobile {
             capabilities["capabilities"]["alwaysMatch"]["goog:chromeOptions"]["mobileEmulation"] =
                 json!({"deviceMetrics":{"width":390,"height":844,"pixelRatio":1}});
@@ -50,6 +51,32 @@ impl Driver {
             "/url",
             Some(json!({"url":format!("{}{path}",support::ORIGIN)})),
         );
+    }
+    fn assert_no_runtime_errors(&self) {
+        let entries = self.call("POST", "/log", Some(json!({"type":"browser"})));
+        let failures = entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| {
+                let message = entry["message"].as_str().unwrap_or("").to_lowercase();
+                ["panicked", "runtimeerror", "uncaught", "disposed"]
+                    .iter()
+                    .any(|pattern| message.contains(pattern))
+            })
+            .count();
+        assert_eq!(
+            failures, 0,
+            "Errores de runtime en navegador; contenido omitido para no registrar datos privados"
+        );
+    }
+    fn network_latency(&self, millis: u64) {
+        self.call(
+            "POST",
+            "/goog/cdp/execute",
+            Some(json!({"cmd":"Network.enable","params":{}})),
+        );
+        self.call("POST","/goog/cdp/execute",Some(json!({"cmd":"Network.emulateNetworkConditions","params":{"offline":false,"latency":millis,"downloadThroughput":1048576,"uploadThroughput":1048576}})));
     }
     fn elements(&self, selector: &str) -> Vec<String> {
         self.call(
@@ -174,6 +201,14 @@ fn browser_login_onboarding_selection_logout_and_cross_tenant_denial() {
         assert_eq!(cookie["path"], "/");
     }
     driver.screenshot("foundation-desktop.png");
+    // Navegar mientras Auth está pendiente debe cancelar trabajo de la vista anterior.
+    driver.network_latency(800);
+    driver.click("nav a[href='/onboarding']");
+    driver.click("nav a[href='/tiendas']");
+    driver.click("nav a[href='/onboarding']");
+    driver.wait("#create-store:not(:disabled)");
+    driver.network_latency(0);
+    driver.assert_no_runtime_errors();
     let mobile = Driver::new(true);
     mobile.login(&email_a, &password_a);
     mobile.navigate(url.strip_prefix(support::ORIGIN).unwrap());
@@ -182,6 +217,7 @@ fn browser_login_onboarding_selection_logout_and_cross_tenant_denial() {
     assert!(rect["x"].as_f64().unwrap() + rect["width"].as_f64().unwrap() <= 390.0);
     mobile.screenshot("foundation-mobile.png");
     mobile.click("#logout:not(:disabled)");
+    mobile.assert_no_runtime_errors();
     drop(mobile);
     driver.click("nav a[href='/tiendas']");
     driver.wait("#store-list a");
@@ -201,4 +237,5 @@ fn browser_login_onboarding_selection_logout_and_cross_tenant_denial() {
     assert!(driver.elements("#selected-store").is_empty());
     driver.click("#logout:not(:disabled)");
     driver.wait("#auth-submit:not(:disabled)");
+    driver.assert_no_runtime_errors();
 }

@@ -1,0 +1,58 @@
+# Revisión del gate 001
+
+Fecha: 2026-12-16. Entrega funcional base: 7cda272. Alcance: fundamentos 001,
+Rust Full Stack y desarrollo local. Esta revisión no autoriza piloto ni despliegue.
+
+## Evidencia local
+
+| Criterio del plan | Evidencia | Estado |
+|---|---|---|
+| Constitución, ADR y P2 | Constitución 4e49e41130534de557e6ef66521e7407163ef60b; ADR sin cambios; P2 aprobado por el propietario | Conforme |
+| Targets y UI | Builds UI/Worker, componentes Wasm y E2E escritorio/390 px en sesión T004 | Conforme local |
+| Routing mismo origen | Catorce casos HTTP, errores API JSON y assets; recarga directa | Conforme local |
+| Auth y sesión | Supabase Auth real, HTTPS, flags de cookies, CSRF, falso/expirado con control positivo, rotación/refresh concurrente y logout | Conforme local |
+| Alta atómica | Onboarding concurrente/idempotente y fallo intermedio sin efectos parciales | Conforme local |
+| Aislamiento | API A/B e inactivos; RLS SQL/Worker, grants/FK y ocho tablas fuera de Data API | Conforme local |
+| Roles y cuota | OWNER añade SELLER; FREE rechaza segundo miembro; dos altas por último cupo dejan una | Conforme local |
+| Contrato y errores | OpenAPI Rust, referencias/operationId y DTO estrictos sobre respuestas reales | Conforme local |
+| Reproducibilidad | Segundo stack vacío real, migraciones inmutables y suites repetidas sin reset del habitual | Conforme local |
+| Límites y evidencias | session-t001-t002.md, session-t003.md y session-t004.md; Hyperdrive remoto reservado a piloto autorizado | Documentados |
+
+La revisión añade captura de errores de runtime del navegador y navegación con
+800 ms de latencia mientras hay solicitudes Auth pendientes. Auth/tenancy/E2E/
+abuso pasan; cero errores panic/runtime/disposed detectados en los perfiles de prueba.
+No se añaden mocks ni código aplicativo de otro lenguaje. Formato, Clippy del
+harness y guardas del repositorio pasan. No se repiten suites ajenas a estos cambios.
+
+## Integración Git y CI
+
+GitHub confirmó que main (097b16b) y foundation (7cda272) carecían de ancestro
+común. Se comprobó que ambos son el mismo proyecto y conservan constitución,
+ADR, PRD, arquitectura y spec 001 idénticos. La unión se preparó en worktree
+aislado; seis conflictos de archivos añadidos se resolvieron conservando el
+contenido verificado de T004. El commit 41c4a9f tiene **cero diferencias de árbol**
+respecto a 7cda272 y preserva ambas historias; no hubo rebase ni force push.
+
+La consulta de Actions encontró cero workflows registrados y cero runs/statuses
+para 7cda272. El workflow manual solo estaba en foundation. GitHub requiere el
+archivo en la rama predeterminada para registrar workflow_dispatch:
+[ejecución manual](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+Se prepara integración por avance directo en el mismo remoto autorizado, seguida
+de CI manual. Main no tiene protección configurada; no se desactivó ninguna regla.
+
+Presupuesto: repositorio público confirmado por API; runners estándar ubuntu-24.04,
+sin runners grandes, caches, uploads de artefactos, proveedores cloud ni deploy.
+GitHub documenta esos runners como gratuitos para repos públicos:
+[facturación de Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
+
+**Estado de CI Linux: pendiente de ejecución y resultado.** No se declara verde
+por las pruebas del Mac. El cierre de este gate se actualizará con el run real;
+no se inicia 002 mientras esta revisión permanezca abierta.
+
+## Fuera del gate local
+
+Hyperdrive remoto (pool/caché/TLS), CPU/cuotas reales del Worker, restore de
+producción y configuración de correo externo requieren el gate previo a piloto
+y autorización separada. No se crean recursos Cloudflare/Supabase cloud.
+Continúan las advertencias de mantenimiento chrono/paste documentadas por T004;
+no se ignoran vulnerabilidades ni se afirma revocación instantánea de access JWT.
