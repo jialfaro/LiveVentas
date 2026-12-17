@@ -2,6 +2,8 @@
 use leptos::prelude::*;
 pub mod catalog;
 pub mod console;
+pub mod sales;
+mod store;
 
 #[component]
 pub fn Foundation() -> impl IntoView {

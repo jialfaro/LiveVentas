@@ -145,6 +145,7 @@ pub fn check(root: &Path) -> Result<(), String> {
                 "web-sys",
                 "wasm-bindgen-test",
                 "wasm-bindgen-futures",
+                "serde",
                 "serde_json",
                 "uuid",
             ]),

@@ -2,11 +2,10 @@
 
 Rama `003-live-sales` · 2026-12-17 · [Especificación](spec.md)
 
-T007 verificada localmente con API de transmisiones y checkout de venta
-confirmada. T008-A/B incorpora cobros, despacho, resumen diario y CSV a la API.
-T008-C/D cubre la interfaz y el gate.
+T007 y T008 verificadas localmente. La interfaz Leptos integra transmisiones,
+checkout, cobros, despacho, resumen diario y CSV.
 [Transmisiones](session-t007-live.md) · [Checkout](session-t007-checkout.md) ·
-[Cobros y reportes](session-t008-operations.md).
+[Cobros y reportes](session-t008-operations.md) · [Revisión local](gate-review.md).
 
 ## Resumen
 

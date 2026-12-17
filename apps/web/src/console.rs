@@ -47,6 +47,36 @@ impl Client {
         body: Option<Value>,
         key: Option<String>,
     ) -> Result<Value, ClientError> {
+        let response = self.fetch(method, path, body, key).await?;
+        let text = JsFuture::from(response.text().map_err(|_| "Respuesta inesperada")?)
+            .await
+            .map_err(|_| "No se pudo leer la respuesta")?
+            .as_string()
+            .ok_or("Respuesta inesperada")?;
+        let result: Value =
+            serde_json::from_str(&text).map_err(|_| "Respuesta inesperada del servicio")?;
+        if !response.ok() {
+            return Err(ClientError {
+                status: Some(response.status()),
+                message: result["message"]
+                    .as_str()
+                    .unwrap_or("No se pudo completar la operación")
+                    .into(),
+            });
+        }
+        if let Some(token) = result["csrf_token"].as_str() {
+            self.csrf.try_set(token.into());
+        }
+        Ok(result)
+    }
+
+    pub(crate) async fn fetch(
+        self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        key: Option<String>,
+    ) -> Result<web_sys::Response, ClientError> {
         let init = web_sys::RequestInit::new();
         init.set_method(method);
         init.set_credentials(web_sys::RequestCredentials::SameOrigin);
@@ -81,26 +111,7 @@ impl Client {
         if let Ok(Some(token)) = response.headers().get("X-CSRF-Token") {
             self.csrf.try_set(token);
         }
-        let text = JsFuture::from(response.text().map_err(|_| "Respuesta inesperada")?)
-            .await
-            .map_err(|_| "No se pudo leer la respuesta")?
-            .as_string()
-            .ok_or("Respuesta inesperada")?;
-        let result: Value =
-            serde_json::from_str(&text).map_err(|_| "Respuesta inesperada del servicio")?;
-        if !response.ok() {
-            return Err(ClientError {
-                status: Some(response.status()),
-                message: result["message"]
-                    .as_str()
-                    .unwrap_or("No se pudo completar la operación")
-                    .into(),
-            });
-        }
-        if let Some(token) = result["csrf_token"].as_str() {
-            self.csrf.try_set(token.into());
-        }
-        Ok(result)
+        Ok(response)
     }
     pub(crate) async fn session(self) -> Result<Value, String> {
         match self.call("GET", "/v1/auth/session", None, None).await {
@@ -403,6 +414,7 @@ pub fn Console() -> impl IntoView {
                             <nav aria-label="Operaciones de tienda">
                                 <a id="open-catalog" href=format!("/tiendas/{id}/catalogo")>"Catálogo"</a>
                                 <a id="open-customers" href=format!("/tiendas/{id}/clientes")>"Clientes"</a>
+                                <a id="open-sales" href=format!("/tiendas/{id}/ventas")>"Ventas"</a>
                             </nav>
                         })}
                         <p>{move || subscription.get()}</p><p>"Tu rol: "{move || selected.get().map(|(_,_,role)|role_label(&role)).unwrap_or_default()}</p>

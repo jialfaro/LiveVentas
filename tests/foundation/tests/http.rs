@@ -36,6 +36,12 @@ fn json_api_and_spa_share_origin_without_html_api_fallback() {
             true,
             200,
         ),
+        (
+            "GET",
+            "/tiendas/20000000-0000-4000-8000-000000000001/ventas",
+            true,
+            200,
+        ),
     ] {
         let mut request = Command::new("curl");
         request.args([

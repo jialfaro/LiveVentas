@@ -162,7 +162,10 @@ pub fn test(root: &Path) -> Result<(), String> {
     // Wrangler conserva los contadores en disco entre arranques. Cada grupo
     // usa un directorio propio y aplica el mismo límite a la IP loopback.
     let _worker = start_worker("sales")?;
-    test_https(root, jwt_secret, &["sales"])?;
+    {
+        let _driver = start_driver(root)?;
+        test_https(root, jwt_secret, &["sales", "sales_e2e"])?;
+    }
     super::run(
         "cargo",
         &[

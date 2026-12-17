@@ -62,7 +62,7 @@ impl CustomersState {
 }
 
 #[component]
-pub(super) fn CustomerPanel(work: Workspace) -> impl IntoView {
+pub(crate) fn CustomerPanel(work: Workspace) -> impl IntoView {
     let state = CustomersState {
         work,
         filter: RwSignal::new((String::new(), String::new())),

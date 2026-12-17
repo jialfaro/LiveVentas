@@ -83,7 +83,8 @@ pub fn request_raw(
     let output = child.wait_with_output().unwrap();
     assert!(
         output.status.success(),
-        "HTTPS/servicio local requerido; no se imprime la respuesta con credenciales"
+        "HTTPS/servicio local requerido (curl {}); salida omitida",
+        output.status
     );
     let text = String::from_utf8(output.stdout).unwrap();
     let (headers, raw) = text

@@ -40,7 +40,7 @@ impl InventoryState {
 }
 
 #[component]
-pub(super) fn CatalogPanel(work: Workspace, owner: bool) -> impl IntoView {
+pub(crate) fn CatalogPanel(work: Workspace, owner: bool) -> impl IntoView {
     let state = InventoryState {
         work,
         applied: RwSignal::new((String::new(), true)),

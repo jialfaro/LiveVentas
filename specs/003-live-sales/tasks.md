@@ -24,8 +24,8 @@ ejecutada en esta rama.
 
 - [x] T008-A [US3] Registrar pago manual y fulfillment en transacción por orden, con pruebas de sobrepago concurrente, saldo, transiciones, roles, reintentos y snapshots.
 - [x] T008-B [US3] Implementar dashboard de día Lima y CSV privado en Rust. Probar fronteras de fecha, aislamiento y neutralización de fórmulas.
-- [ ] T008-C [US1][US2][US3] Integrar transmisiones, venta rápida, cobros, pedidos y resumen en apps/web/src/sales.rs, con estados y navegación accesible de tienda.
-- [ ] T008-D [US1][US2][US3] Probar el flujo en navegador móvil/escritorio, builds locales, pruebas nativas/Wasm, PostgreSQL, HTTP, audit y arranque limpio. Registrar el gate y el estado CI.
+- [x] T008-C [US1][US2][US3] Integrar transmisiones, venta rápida, cobros, pedidos y resumen en apps/web/src/sales.rs, con estados y navegación accesible de tienda.
+- [x] T008-D [US1][US2][US3] Probar el flujo en navegador móvil/escritorio, builds locales, pruebas nativas/Wasm, PostgreSQL, HTTP, audit y arranque limpio. Registrar el gate y el estado CI.
 
 ## Orden
 
