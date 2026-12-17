@@ -135,6 +135,13 @@ async fn capacity(tx: &Transaction<'_>, tenant: Uuid) -> StoreResult<()> {
     }
     Ok(())
 }
+const SELECT_VARIANT: &str = r#"SELECT v.id::text AS variant_id,p.id::text AS product_id,
+    p.name AS product_name,v.sku,v.size,v.color,v.price_minor,v.active,i.on_hand,i.reserved,
+    to_char(v.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
+    FROM liveventas_private.variants v
+    JOIN liveventas_private.products p ON p.tenant_id=v.tenant_id AND p.id=v.product_id
+    JOIN liveventas_private.inventory i ON i.tenant_id=v.tenant_id AND i.variant_id=v.id"#;
+
 async fn get_variant(
     tx: &Transaction<'_>,
     tenant: Uuid,
@@ -142,7 +149,7 @@ async fn get_variant(
     for_share: bool,
 ) -> StoreResult<VariantView> {
     let query = format!(
-        r#"SELECT v.id::text AS variant_id,p.id::text AS product_id,p.name AS product_name,v.sku,v.size,v.color,v.price_minor,v.active,i.on_hand,i.reserved,to_char(v.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at FROM liveventas_private.variants v JOIN liveventas_private.products p ON p.tenant_id=v.tenant_id AND p.id=v.product_id JOIN liveventas_private.inventory i ON i.tenant_id=v.tenant_id AND i.variant_id=v.id WHERE v.tenant_id=$1::uuid AND v.id=$2::uuid {}"#,
+        "{SELECT_VARIANT} WHERE v.tenant_id=$1::uuid AND v.id=$2::uuid {}",
         if for_share { "FOR SHARE OF v" } else { "" }
     );
     let rows = tx
@@ -156,6 +163,52 @@ async fn get_variant(
         .await
         .map_err(db)?;
     variant(rows.first().ok_or(StoreError::NotFound)?)
+}
+
+async fn read_catalog(
+    client: &mut Client,
+    user: Uuid,
+    tenant: Uuid,
+) -> StoreResult<Transaction<'_>> {
+    // Visibilidad, cuota y filas de una página comparten un snapshot.
+    let tx = client
+        .build_transaction()
+        .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .await
+        .map_err(db)?;
+    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
+        .await
+        .map_err(db)?;
+    crate::set_identity(&tx, user).await.map_err(db)?;
+    let member = tx
+        .query_typed(
+            "SELECT 1 FROM liveventas_private.memberships
+         WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",
+            &[
+                (&tenant.to_string(), Type::TEXT),
+                (&user.to_string(), Type::TEXT),
+            ],
+        )
+        .await
+        .map_err(db)?;
+    if member.is_empty() {
+        return Err(StoreError::NotFound);
+    }
+    Ok(tx)
+}
+
+fn search_pattern(query: &str) -> String {
+    let mut pattern = String::from("%");
+    for ch in query.chars() {
+        if matches!(ch, '%' | '_' | '!') {
+            pattern.push('!');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    pattern
 }
 async fn audit(tx: &Transaction<'_>, actor: CatalogActor, event: &str) -> StoreResult<()> {
     tx.query_typed("INSERT INTO liveventas_private.audit_events(id,tenant_id,actor_id,event_type,request_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$1::uuid)",&[(&actor.request_id.to_string(),Type::TEXT),(&actor.tenant.to_string(),Type::TEXT),(&actor.user.to_string(),Type::TEXT),(&event,Type::TEXT)]).await.map_err(db)?;
@@ -177,6 +230,92 @@ async fn remember_variant(
     Ok(())
 }
 impl CatalogStore for PgCatalog<'_> {
+    async fn list_variants(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        search: VariantSearch,
+    ) -> StoreResult<VariantPage> {
+        if !(1..=51).contains(&search.page.limit)
+            || search.query.chars().count() > 120
+            || search.query.chars().any(char::is_control)
+        {
+            return Err(StoreError::Invalid);
+        }
+        let tx = read_catalog(self.client, user, tenant).await?;
+        let tenant = tenant.to_string();
+        let query = format!(
+            "{SELECT_VARIANT}
+             WHERE v.tenant_id=$1::uuid AND v.id>$2::uuid AND v.active=$3
+               AND (v.sku ILIKE $4 ESCAPE '!' OR p.name ILIKE $4 ESCAPE '!')
+             ORDER BY v.id LIMIT $5"
+        );
+        let rows = tx
+            .query_typed(
+                &query,
+                &[
+                    (&tenant, Type::TEXT),
+                    (&search.page.after.to_string(), Type::TEXT),
+                    (&search.active, Type::BOOL),
+                    (&search_pattern(&search.query), Type::TEXT),
+                    (&search.page.limit, Type::INT8),
+                ],
+            )
+            .await
+            .map_err(db)?;
+        let items = rows.iter().map(variant).collect::<StoreResult<Vec<_>>>()?;
+        let quota = tx
+            .query_typed(
+                "SELECT (SELECT count(*) FROM liveventas_private.variants v
+                       WHERE v.tenant_id=$1::uuid AND v.active) AS used,
+                    coalesce((SELECT p.max_variants FROM liveventas_private.subscriptions s
+                       JOIN liveventas_private.plans p ON p.code=s.plan_code
+                       WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'),0) AS max_variants",
+                &[(&tenant, Type::TEXT)],
+            )
+            .await
+            .map_err(db)?;
+        let quota = quota.first().ok_or(StoreError::Unavailable)?;
+        let result = VariantPage {
+            items,
+            active_variants: quota.get("used"),
+            max_variants: quota.get("max_variants"),
+        };
+        tx.commit().await.map_err(db)?;
+        Ok(result)
+    }
+
+    async fn list_movements(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        variant: Uuid,
+        page: CatalogPage,
+    ) -> StoreResult<Vec<MovementView>> {
+        if !(1..=51).contains(&page.limit) {
+            return Err(StoreError::Invalid);
+        }
+        let tx = read_catalog(self.client, user, tenant).await?;
+        get_variant(&tx, tenant, variant, false).await?;
+        let rows = tx.query_typed(
+            r#"SELECT id::text AS movement_id,variant_id::text,delta_on_hand,reason,actor_id::text,
+                      resulting_on_hand AS on_hand,resulting_reserved AS reserved,
+                      to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
+               FROM liveventas_private.stock_movements
+               WHERE tenant_id=$1::uuid AND variant_id=$2::uuid AND id>$3::uuid
+               ORDER BY id LIMIT $4"#,
+            &[
+                (&tenant.to_string(), Type::TEXT),
+                (&variant.to_string(), Type::TEXT),
+                (&page.after.to_string(), Type::TEXT),
+                (&page.limit, Type::INT8),
+            ],
+        ).await.map_err(db)?;
+        let result = rows.iter().map(movement).collect::<StoreResult<Vec<_>>>()?;
+        tx.commit().await.map_err(db)?;
+        Ok(result)
+    }
+
     async fn create_variant(&mut self, command: CreateVariant) -> StoreResult<VariantView> {
         let (operation, product, payload) = match &command.product {
             ProductTarget::New { id, name } => ("CREATE_PRODUCT", *id, name.as_str().to_string()),

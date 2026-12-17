@@ -1,8 +1,9 @@
-# Contratos previstos — 002
+# Contratos — 002
 
-Diseño previo a implementación; **estas rutas todavía no están disponibles**.
-Al implementarlas se extiende `contracts/openapi.json` y DTO en
-`crates/contracts/src/catalog.rs`. No crear un segundo OpenAPI canónico.
+Las seis operaciones de catálogo e inventario están disponibles en desarrollo
+local. Las dos operaciones de clientes están previstas para T006. El contrato
+canónico está en `contracts/openapi.json`, con DTO Rust en
+`crates/contracts/src/catalog.rs`.
 
 ## Transporte y seguridad
 
@@ -15,9 +16,9 @@ No aceptar actor, rol, reserved, disponible, plan ni tenant_id en body.
 
 | Método/ruta bajo /v1/tenants/{tenant_id} | Body/consulta | Éxito y permiso |
 |---|---|---|
-| POST /products | name, variant:{sku,size,color,price_minor} | 201 producto+variante+stock 0/0; OWNER |
+| POST /products | name, variant:{sku,size,color,price_minor} | 201 variante con product_id, product_name y stock 0/0; OWNER |
 | POST /products/{product_id}/variants | sku,size,color,price_minor | 201 variante activa+stock 0/0; OWNER |
-| GET /variants | q?, active? (true por defecto), limit?, cursor? | 200 items/next_cursor, consumo activo/límite plan; OWNER/SELLER |
+| GET /variants | q?, active? (true por defecto), limit?, cursor? | 200 items, next_cursor, active_variants, max_variants; OWNER/SELLER |
 | PATCH /variants/{variant_id} | active:bool | 200 variante, baja/alta de cupo atómica; OWNER |
 | POST /variants/{variant_id}/adjustments | delta_on_hand:i64 no cero, reason | 201 movimiento+balance; OWNER |
 | GET /variants/{variant_id}/movements | limit?,cursor? | 200 items/next_cursor; OWNER/SELLER |
@@ -35,7 +36,8 @@ Auth ni entidades DB privilegiadas. Evitar PII en listados públicos: todos priv
 Misma clave/payload devuelve código y snapshot originales incluso si otro ajuste
 cambió stock después. Claves se acotan a actor/tienda/operación; reintento verifica
 membresía/rol vigentes. Clave igual y payload distinto: 409 Conflict. Delta cero,
-precio negativo, SKU/límites/body inválidos: 422 ValidationFailed; overflow de
+precio negativo, SKU o motivo inválido: 422 ValidationFailed; formato JSON
+inválido, campo desconocido o clave/cursor inválido: 400 InvalidRequest. Overflow de
 ajuste o físico por debajo de reservado: 409 Conflict; cuota: 409 CapacityExceeded.
 SKU o cliente duplicado: 409 Conflict sin datos ajenos. La UI busca el alias en
 su propia tienda y propone reutilizarlo, sin sobrescribir datos en un 409.

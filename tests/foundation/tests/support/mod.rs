@@ -111,6 +111,14 @@ fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
         serde_json::from_value::<SubscriptionResponse>(reply.body.clone()).is_ok()
     } else if path.ends_with("/memberships") {
         serde_json::from_value::<MemberResponse>(reply.body.clone()).is_ok()
+    } else if path.ends_with("/movements") {
+        serde_json::from_value::<catalog::MovementList>(reply.body.clone()).is_ok()
+    } else if path.ends_with("/adjustments") {
+        serde_json::from_value::<catalog::MovementResponse>(reply.body.clone()).is_ok()
+    } else if path.ends_with("/variants") && method == "GET" {
+        serde_json::from_value::<catalog::VariantList>(reply.body.clone()).is_ok()
+    } else if matches!(path.split('/').nth(4), Some("products" | "variants")) {
+        serde_json::from_value::<catalog::VariantResponse>(reply.body.clone()).is_ok()
     } else {
         serde_json::from_value::<TenantResponse>(reply.body.clone()).is_ok()
     };

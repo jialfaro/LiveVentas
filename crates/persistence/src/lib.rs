@@ -1,7 +1,7 @@
 //! Adaptador PostgreSQL. El llamador valida Auth antes de fijar identidad.
 pub mod catalog;
 pub mod tenancy;
-pub use tokio_postgres::{config::Host as PgHost, Config as PgConfig};
+pub use tokio_postgres::{config::Host as PgHost, Client as PgClient, Config as PgConfig};
 #[cfg(all(feature = "native", target_arch = "wasm32"))]
 compile_error!("La feature native no se compila para Wasm; usar worker por separado");
 #[cfg(all(feature = "worker", not(target_arch = "wasm32")))]
@@ -20,13 +20,21 @@ pub async fn begin_identity(
         .isolation_level(tokio_postgres::IsolationLevel::ReadCommitted)
         .start()
         .await?;
+    set_identity(&tx, verified_user).await?;
+    Ok(tx)
+}
+
+async fn set_identity(
+    tx: &Transaction<'_>,
+    verified_user: Uuid,
+) -> Result<(), tokio_postgres::Error> {
     let identity = verified_user.to_string();
     tx.query_typed(
         "SELECT set_config('liveventas.user_id',$1,true)",
         &[(&identity, Type::TEXT)],
     )
     .await?;
-    Ok(tx)
+    Ok(())
 }
 
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]

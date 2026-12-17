@@ -1,7 +1,7 @@
 # Modelo de datos y transacciones — 002
 
-Persistencia implementada y verificada localmente el 2026-12-17;
-API/UI aún pendientes. Migración aplicada y registrada por hash:
+Persistencia y API de catálogo e inventario verificadas localmente.
+Migración aplicada y registrada por hash:
 `supabase/migrations/202612170001_catalog.sql`. No editar ni borrar
 202612160001_foundation.sql ni 202612160002_tenancy_capacity.sql.
 Todas las tablas siguientes viven en liveventas_private, fuera de Data API.

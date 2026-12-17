@@ -134,7 +134,7 @@ pub fn test(root: &Path) -> Result<(), String> {
     let key = config["JWT_SECRET"]
         .as_str()
         .ok_or("Secreto JWT local de pruebas ausente")?;
-    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test e2e (solo local)");
+    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test catalog --test e2e (solo local)");
     let result = std::process::Command::new("cargo")
         .args([
             "test",
@@ -146,6 +146,8 @@ pub fn test(root: &Path) -> Result<(), String> {
             "--test",
             "tenancy",
             "--test",
+            "catalog",
+            "--test",
             "e2e",
             "--",
             "--nocapture",
@@ -155,7 +157,7 @@ pub fn test(root: &Path) -> Result<(), String> {
         .status()
         .map_err(|_| "Ejecutar tests Auth")?;
     if !result.success() {
-        return Err("Falló suite Auth/tenancy/E2E local".into());
+        return Err("Falló suite Auth/tenancy/catálogo/E2E local".into());
     }
     super::run(
         "cargo",

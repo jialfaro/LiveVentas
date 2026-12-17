@@ -1,8 +1,7 @@
 # Validación local — 002
 
-Estado: dominio y persistencia implementados; API/UI de 002 aún pendientes. No utilizar los
-endpoints previstos como si existieran. Esta guía distingue comandos ejecutables
-hoy de escenarios que las tareas posteriores deben habilitar.
+Estado: dominio, persistencia y API de catálogo/inventario verificados localmente.
+La UI y el flujo de clientes corresponden a T006.
 
 ## Entorno existente
 
@@ -35,8 +34,8 @@ Esto no valida RLS, cuota concurrente ni persistencia de 002.
 
 ## Escenarios del gate 002
 
-Alta, cuota, ajuste, RLS e idempotencia ya tienen evidencia por adaptador SQL real.
-Falta comprobarlos a través del API/UI de 002, además de implementar clientes.
+Alta, cuota, ajuste, aislamiento e idempotencia tienen evidencia en PostgreSQL y
+por HTTPS. El gate completo incluye clientes y las pruebas de interfaz de T006.
 
 1. Aplicar migración nueva mediante ejecutor Rust/ledger y repetir desde stack
    vacío con SQL presente desde antes de start. No resetear ni borrar volúmenes
@@ -61,9 +60,11 @@ Falta comprobarlos a través del API/UI de 002, además de implementar clientes.
    desactivación/reactivación y cliente/reutilización; teclado y estados. E2E Rust,
    componentes Wasm, errores runtime y endpoints/API sin fallback HTML.
 
-Comandos API/UI concretos se registrarán en la evidencia cuando se implementen
-los harness de 002. No se inventan subcomandos xtask ni resultados por anticipado.
-Mantener las suites 001 operativas; ejecutarlas al modificar código que compartan.
+Para ejecutar las pruebas HTTPS de catálogo junto con la regresión 001, usa
+`cargo xtask test-auth` con Docker y el entorno local preparados. El harness
+inicia y detiene el Worker y ChromeDriver, y usa usuarios sintéticos. La prueba
+del contrato se ejecuta con `cargo test --locked -p liveventas-foundation-tests --test openapi`.
+Los resultados están en [session-t005-api.md](session-t005-api.md).
 
 ## CI aplazada
 
@@ -74,8 +75,8 @@ Resultados locales no se presentan como CI Linux aprobada. Sin deploy automátic
 
 ## Persistencia disponible — avance T005
 
-El adaptador Rust y la nueva migración ya se probaron; las rutas HTTP y UI de
-002 siguen pendientes. Con Supabase/TLS preparados según 001:
+Con Supabase y TLS preparados según 001, la suite de persistencia se puede
+ejecutar de forma independiente.
 
 ```bash
 cargo xtask check-local-stack

@@ -3,9 +3,9 @@ Paquete SDD v0.2 — Rust end-to-end. Nombre provisional. **001 aceptada para co
 
 ## Probar Auth y tiendas 001
 
-Avance 002: catálogo/inventario ya tienen migración privada, transacciones Rust,
-cuota concurrente y ajustes auditados comprobados con PostgreSQL local. API/UI de
-002 siguen pendientes. [Pruebas y estado T005](specs/002-catalog/session-t005-persistence.md).
+Catálogo e inventario (T005) tienen API HTTPS local, migración privada, cuota
+concurrente y ajustes auditados. La interfaz de catálogo y el registro de
+clientes corresponden a T006. [Pruebas y estado T005](specs/002-catalog/session-t005-api.md).
 
 Desde la raíz con las herramientas locales ya instaladas:
 

@@ -4,7 +4,7 @@ fn openapi_parses_and_resolves_local_references() {
     let source = include_str!("../../../contracts/openapi.json");
     let api: openapiv3::OpenAPI = serde_json::from_str(source).unwrap();
     assert_eq!(api.openapi, "3.0.3");
-    assert_eq!(api.paths.paths.len(), 11);
+    assert_eq!(api.paths.paths.len(), 17);
     let json: serde_json::Value = serde_json::from_str(source).unwrap();
     check_references(&json, &json);
     let mut operations = std::collections::BTreeSet::new();
@@ -13,12 +13,16 @@ fn openapi_parses_and_resolves_local_references() {
             assert!(operations.insert(operation.operation_id.as_ref().unwrap()));
         }
     }
-    assert_eq!(operations.len(), 12);
+    assert_eq!(operations.len(), 18);
     for name in [
         "Credentials",
         "ConfirmEmail",
         "CreateTenantRequest",
         "AddSellerRequest",
+        "CreateProductRequest",
+        "CreateVariantRequest",
+        "SetVariantActiveRequest",
+        "AdjustStockRequest",
     ] {
         assert_eq!(
             json["components"]["schemas"][name]["additionalProperties"],

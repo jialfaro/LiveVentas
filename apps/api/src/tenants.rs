@@ -58,7 +58,7 @@ fn dto(tenant: Tenant) -> TenantResponse {
         role: tenant.role,
     }
 }
-fn key(req: &Request) -> AppResult<Uuid> {
+pub(crate) fn key(req: &Request) -> AppResult<Uuid> {
     Uuid::parse_str(
         &req.headers()
             .get("Idempotency-Key")?
@@ -67,12 +67,7 @@ fn key(req: &Request) -> AppResult<Uuid> {
     .map_err(|_| Failure::invalid())
 }
 
-pub async fn handle(
-    req: &mut Request,
-    env: &Env,
-    ctx: &Context,
-    request_id: Uuid,
-) -> AppResult<Response> {
+pub(crate) async fn authorize(req: &Request, env: &Env) -> AppResult<Uuid> {
     let auth = AuthConfig::load(req, env)?;
     // Solo UUID devuelto por Auth verificado; jamás headers/body/claims decodificados.
     let user = auth.user(req).await?;
@@ -91,6 +86,13 @@ pub async fn handle(
             message: "Espera un momento antes de volver a intentar",
         });
     }
+    Ok(user)
+}
+
+pub(crate) async fn connect(
+    env: &Env,
+    ctx: &Context,
+) -> AppResult<liveventas_persistence::PgClient> {
     let (config, host, port) = if cfg!(feature = "local-development") {
         let config: liveventas_persistence::PgConfig = env
             .secret("DATABASE_URL")?
@@ -121,9 +123,19 @@ pub async fn handle(
             binding.port(),
         )
     };
-    let mut client = liveventas_persistence::connect_worker_tls(config, &host, port, ctx)
+    liveventas_persistence::connect_worker_tls(config, &host, port, ctx)
         .await
-        .map_err(|_| Failure::unavailable())?;
+        .map_err(|_| Failure::unavailable())
+}
+
+pub async fn handle(
+    req: &mut Request,
+    env: &Env,
+    ctx: &Context,
+    request_id: Uuid,
+) -> AppResult<Response> {
+    let user = authorize(req, env).await?;
+    let mut client = connect(env, ctx).await?;
     let mut store = PgTenancy::new(&mut client);
     let path = req.path();
     if path == "/v1/tenants" {

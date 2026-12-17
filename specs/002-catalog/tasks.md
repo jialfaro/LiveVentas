@@ -5,8 +5,8 @@ oficial organizada por historias. Fuente: [spec](spec.md), [plan](plan.md),
 [modelo](data-model.md), [contratos](contracts/README.md). Sin extensions.yml/hooks.
 
 Se conservan T005/T006 del backlog; los sufijos identifican pasos de esas tareas,
-no T007+ de otras verticales. Casillas solo tras evidencia. **T005 y T006 siguen
-incompletas** hasta sus pruebas reales de persistencia/API/UI.
+no T007+ de otras verticales. **T005 verificada localmente** en dominio, SQL y
+HTTPS. T006 y el gate de 002 siguen pendientes. [Evidencia T005](session-t005-api.md).
 
 ## Fase 1 — Setup
 
@@ -27,7 +27,7 @@ SELLER consulta, SKU único por tienda y carrera por cupo permite un solo ganado
 - [x] T005-D [US1] Escribir primero crates/domain/tests/catalog.rs: SKU trim+ASCII mayúsculas 1–64 bytes A–Z/0–9/._-, precio i64 >=0, producto trim 1–120 y talla/color trim 1–40 caracteres sin controles; implementar tipos privados validados en crates/domain/src/catalog.rs sin deps nuevas.
 - [x] T005-E [US1] Añadir pruebas de concurrencia/rollback a crates/persistence/tests/catalog.rs para producto+variante+inventario 0/0, SKU duplicado A/válido B, FREE 20 activas, baja libera cupo, carrera por último cupo y reactivación; probar idempotencia payload igual/distinto y reintento tras revocar membresía.
 - [x] T005-F [US1] Implementar puertos en crates/application/src/catalog.rs y adaptador en crates/persistence/src/catalog.rs: OWNER activo, advisory lock de capacidad por tenant antes del conteo y lectura de plan, snapshots idempotentes, auditoría atómica, desactivar/reactivar sin DELETE; sin UPDATE de planes.
-- [ ] T005-G [US1] Extender crates/contracts/src/catalog.rs, contracts/openapi.json y tests/foundation/tests/catalog.rs con contratos estrictos de productos/variantes, normalización, q <=120 caracteres, límite 20/1–50, cursor UUID y errores; añadir handler autenticado/CSRF en apps/api/src/catalog.rs y dispatcher, manteniendo 404 invisible/403 rol/409 cuota o duplicado.
+- [x] T005-G [US1] Extender crates/contracts/src/catalog.rs, contracts/openapi.json y tests/foundation/tests/catalog.rs con contratos estrictos de productos/variantes, normalización, q <=120 caracteres, límite 20/1–50, cursor UUID y errores; añadir handler autenticado/CSRF en apps/api/src/catalog.rs y dispatcher, manteniendo 404 invisible/403 rol/409 cuota o duplicado.
 - [ ] T006-A [US1] Crear apps/web/src/catalog.rs y rutas en apps/web/src/lib.rs: catálogo/búsqueda, precio PEN entero, físico/reservado/disponible y cuota, alta OWNER y desactivar/reactivar; SELLER solo consulta, sin UI de fotos.
 
 ## Fase 4 — US2 / P1: ajustes (T005 + UI T006)
@@ -38,7 +38,7 @@ reducir por debajo de reserved ni duplicarse al reintentar. Solo OWNER.
 - [x] T005-H [US2] Escribir primero crates/domain/tests/inventory.rs para balance on_hand >= reserved >=0, ajuste positivo/negativo, delta cero, límite exacto reservado y overflow i64; implementar crates/domain/src/inventory.rs con campos privados, checked_add y resultado inmutable. No añadir operaciones de reservas.
 - [x] T005-I [US2] Extender crates/persistence/tests/catalog.rs: fixture 5/3 rechaza -3 sin efectos y acepta -2; dos retiros de última unidad, rollback tras UPDATE, idempotencia con snapshot original y SELLER denegado. Test-support no accesible desde API.
 - [x] T005-J [US2] Implementar ajuste en crates/application/src/catalog.rs y crates/persistence/src/catalog.rs: OWNER vigente, inventario FOR UPDATE, variante activa, motivo trim 1–200 sin controles, delta !=0, cálculo Rust y commit conjunto inventario/movimiento/auditoría/clave.
-- [ ] T005-K [US2] Extender crates/contracts/src/catalog.rs, contracts/openapi.json, apps/api/src/catalog.rs y tests/foundation/tests/catalog.rs para POST adjustments y GET movements; overflow/insuficiente 409, delta cero 422, CSRF/rol y cross-tenant negativos.
+- [x] T005-K [US2] Extender crates/contracts/src/catalog.rs, contracts/openapi.json, apps/api/src/catalog.rs y tests/foundation/tests/catalog.rs para POST adjustments y GET movements; overflow/insuficiente 409, delta cero 422, CSRF/rol y cross-tenant negativos.
 - [ ] T006-B [US2] Añadir formulario de motivo/ajuste y movimientos en apps/web/src/catalog.rs: reintento misma intención conserva UUID, éxito refresca disponible, conflicto no pierde formulario; no autorización basada solo en ocultar controles.
 
 ## Fase 5 — US3 / P2: clientes (T006)

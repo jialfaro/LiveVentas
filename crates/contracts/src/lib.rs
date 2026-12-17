@@ -1,4 +1,5 @@
 //! DTO públicos de /v1. Sin entidades, credenciales ni roles privilegiados.
+pub mod catalog;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

@@ -70,7 +70,38 @@ pub struct MovementView {
     pub balance: InventoryBalance,
     pub created_at: String,
 }
+
+pub struct CatalogPage {
+    pub after: Uuid,
+    pub limit: i64,
+}
+
+pub struct VariantSearch {
+    pub page: CatalogPage,
+    pub active: bool,
+    pub query: String,
+}
+
+pub struct VariantPage {
+    pub items: Vec<VariantView>,
+    pub active_variants: i64,
+    pub max_variants: i32,
+}
+
 pub trait CatalogStore {
+    fn list_variants(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        search: VariantSearch,
+    ) -> impl Future<Output = StoreResult<VariantPage>>;
+    fn list_movements(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        variant: Uuid,
+        page: CatalogPage,
+    ) -> impl Future<Output = StoreResult<Vec<MovementView>>>;
     fn create_variant(
         &mut self,
         command: CreateVariant,

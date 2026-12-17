@@ -79,7 +79,12 @@ pub async fn fetch(mut req: Request, env: Env, ctx: Context) -> worker::Result<R
             status: "ok".into(),
         })?
     } else {
-        let result = if req.path().starts_with("/v1/tenants") {
+        let path = req.path();
+        let result = if matches!(path.split('/').nth(4), Some("products" | "variants"))
+            && path.starts_with("/v1/tenants/")
+        {
+            super::catalog::handle(&mut req, &env, &ctx, request_id).await
+        } else if path.starts_with("/v1/tenants") {
             super::tenants::handle(&mut req, &env, &ctx, request_id).await
         } else {
             super::auth::handle(&mut req, &env, request_id).await
@@ -99,17 +104,7 @@ pub async fn fetch(mut req: Request, env: Env, ctx: Context) -> worker::Result<R
     response
         .headers_mut()
         .set("Referrer-Policy", "no-referrer")?;
-    if status == 405 {
-        let allow = if req.path() == "/v1/tenants" {
-            "GET, POST"
-        } else if req.path().ends_with("/session")
-            || req.path().ends_with("/health")
-            || (req.path().starts_with("/v1/tenants/") && !req.path().ends_with("/memberships"))
-        {
-            "GET"
-        } else {
-            "POST"
-        };
+    if let Some(allow) = super::allowed_methods(&req.path()).filter(|_| status == 405) {
         response.headers_mut().set("Allow", allow)?;
     }
     Ok(response)
