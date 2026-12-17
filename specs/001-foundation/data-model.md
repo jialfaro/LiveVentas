@@ -1,6 +1,6 @@
 # Modelo propuesto — 001-foundation
 
-Estado: recorte mínimo aplicado localmente en `supabase/migrations/202612160001_foundation.sql`; API de negocio pendiente de T004. Fuente: [dominio canónico](../../docs/architecture/domain.md). UUID y timestamptz, esquema privado liveventas_private. La migración aplicada es inmutable; evoluciones requieren otra migración.
+Estado: migraciones `202612160001_foundation.sql` y `202612160002_tenancy_capacity.sql` aplicadas/verificadas localmente; API T004 implementada. Fuente: [dominio canónico](../../docs/architecture/domain.md). UUID y timestamptz, esquema privado liveventas_private. La migración aplicada es inmutable; evoluciones requieren otra migración.
 
 Implementado: tenants con created_by y bootstrap_txid generado en servidor;
 memberships OWNER/SELLER, ACTIVE/INACTIVE; plans; subscriptions mínima con plan_code,
@@ -10,8 +10,14 @@ visibiliza al creador en la transacción inicial; luego exige membresía activa.
 Períodos de facturación, transiciones e idempotencia HTTP son ampliaciones de los
 casos de uso correspondientes, no funcionalidades ya implementadas por este DDL.
 SELECT de memberships solo permite filas propias para evitar recursión; el flujo
-P2 deberá diseñar cuota/conteo bajo lock sin asumir que esa consulta ve otros miembros.
+P2 usa la fila member_capacity bajo lock sin asumir que esa consulta ve otros miembros.
 No ampliar permisos ni usar credenciales privilegiadas para eludir esa restricción.
+
+T004 añade member_capacity (contador sin PII) y membership_requests (idempotencia
+SELLER por tenant/actor/key), con FORCE RLS y grants mínimos. Rust bloquea la fila
+de capacidad y confirma membresía/contador/auditoría/resultado en un commit. Las
+futuras bajas o cambios de plan deben bloquear esa misma fila y mantener contador;
+no son endpoints de 001. No se usa conteo de memberships bajo RLS propia como total.
 
 ## Entidades y relaciones mínimas
 
@@ -24,9 +30,9 @@ No ampliar permisos ni usar credenciales privilegiadas para eludir esa restricci
 | audit_events | UUID, tenant, actor verificado, tipo, target, request_id y UTC; metadata mínima sin tokens, credenciales ni PII. Inserción en la transacción de negocio |
 | onboarding_requests | Soporte técnico de idempotencia antes de existir tenant: UNIQUE `(user_id,operation,key)`; hash canónico del body, tenant/result/status. RLS por usuario. Confirmar junto con alta, no en un commit separado |
 
-`onboarding_requests` y `created_by` se proponen como soporte de requisitos existentes de atomicidad/idempotencia/bootstrap; no añaden funcionalidades de otra vertical. Su diseño definitivo debe superar las pruebas de RLS antes de ser aceptado.
+`onboarding_requests` y `created_by` se proponen como soporte de requisitos existentes de atomicidad/idempotencia/bootstrap; no añaden funcionalidades de otra vertical. Su implementación pasó las pruebas RLS y de atomicidad/idempotencia descritas en la evidencia T004.
 
-Los límites exactos de longitud/formato de nombre y slug se fijarán en DTO/contrato y tests antes de implementar; no se atribuyen a la spec valores que no contiene. No aceptar campos desconocidos que pretendan fijar plan, rol, actor o tenant en el alta.
+Límites de nombre, slug y paginación fijados en diseño T004, DTO, contrato y tests; no se atribuyen a la spec original valores que no contenía. No aceptar campos desconocidos que pretendan fijar plan, rol, actor o tenant en el alta.
 
 ## Transacción de alta
 
@@ -45,9 +51,9 @@ Los límites exactos de longitud/formato de nombre y slug se fijarán en DTO/con
 - El contexto DB es una capacidad del Worker de confianza, no una defensa contra quien robe su credencial DB y establezca otro contexto. La credencial nunca llega a UI/CLI y los tests SQL se ejecutan con el rol runtime correcto.
 - Grants de anon/authenticated/PUBLIC sobre tablas operativas revocados. Fuera de esquemas Data API expuestos. Test REST directo con usuarios A/B y sin sesión: ningún dato operativo accesible.
 
-## P2 pendiente de decisión
+## P2 aprobado y verificado localmente
 
-Si se aprueba alta restringida: OWNER añade SELLER por UUID de usuario ya registrado; sin búsqueda de correos ajenos, envío de email ni API admin de Auth. El caso de uso valida existencia de identidad, bloquea capacidad del tenant, vuelve a leer plan/membresías activas y aplica cuota antes de insertar y auditar. Repetir no duplica; dos altas que compiten por el último cupo no lo superan. No permite rol OWNER desde payload.
+Alta restringida aprobada: OWNER añade SELLER por UUID de usuario ya registrado; sin búsqueda de correos ajenos, envío de email ni API admin de Auth. El caso de uso valida existencia de identidad, bloquea capacidad del tenant, vuelve a leer plan/membresías activas y aplica cuota antes de insertar y auditar. Repetir no duplica; dos altas que compiten por el último cupo no lo superan. No permite rol OWNER desde payload.
 
 FREE con OWNER consume su único miembro: rechazar alta adicional sin modificar el plan. Fixtures locales con PRO y usuarios sintéticos permiten probar SELLER. Cambiar FREE o posponer P2 requiere decisión explícita.
 

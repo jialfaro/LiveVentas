@@ -1,10 +1,24 @@
-//! Adaptador HTTP de 001. Sin Auth ni persistencia hasta superar el spike DB.
+//! Adaptador HTTP de 001; core de seguridad separado del runtime Worker.
 use liveventas_contracts::ErrorCode;
+pub mod security;
 
 pub fn route(method: &str, path: &str) -> (u16, Option<ErrorCode>) {
-    if path != "/v1/health" {
-        (404, Some(ErrorCode::NotFound))
-    } else if method != "GET" {
+    let allowed = match path {
+        "/v1/health" | "/v1/auth/session" => "GET",
+        "/v1/auth/signup" | "/v1/auth/confirm" | "/v1/auth/login" | "/v1/auth/refresh"
+        | "/v1/auth/logout" => "POST",
+        "/v1/tenants" => "GET, POST",
+        _ => {
+            let parts: Vec<_> = path.split('/').collect();
+            match parts.as_slice() {
+                ["", "v1", "tenants", id] if !id.is_empty() => "GET",
+                ["", "v1", "tenants", id, "subscription"] if !id.is_empty() => "GET",
+                ["", "v1", "tenants", id, "memberships"] if !id.is_empty() => "POST",
+                _ => return (404, Some(ErrorCode::NotFound)),
+            }
+        }
+    };
+    if !allowed.split(", ").any(|allowed| method == allowed) {
         (405, Some(ErrorCode::MethodNotAllowed))
     } else {
         (200, None)
@@ -12,44 +26,11 @@ pub fn route(method: &str, path: &str) -> (u16, Option<ErrorCode>) {
 }
 
 #[cfg(all(feature = "worker", target_arch = "wasm32"))]
-mod http {
-    use liveventas_contracts::{ApiError, HealthResponse};
-    use uuid::Uuid;
-    use worker::{event, Context, Env, Request, Response, Result};
-
-    #[event(fetch)]
-    pub async fn fetch(req: Request, _env: Env, _ctx: Context) -> Result<Response> {
-        let (status, error) = super::route(req.method().as_ref(), &req.path());
-        let request_id = Uuid::new_v4();
-        let mut response = match error {
-            None => Response::from_json(&HealthResponse {
-                status: "ok".into(),
-            })?,
-            Some(code) => Response::from_json(&ApiError {
-                code,
-                message: if status == 405 {
-                    "Método no permitido"
-                } else {
-                    "Ruta no encontrada"
-                }
-                .into(),
-                request_id,
-            })?,
-        }
-        .with_status(status);
-        response.headers_mut().set("Cache-Control", "no-store")?;
-        response
-            .headers_mut()
-            .set("X-Request-Id", &request_id.to_string())?;
-        response
-            .headers_mut()
-            .set("X-Content-Type-Options", "nosniff")?;
-        if status == 405 {
-            response.headers_mut().set("Allow", "GET")?;
-        }
-        Ok(response)
-    }
-}
+mod auth;
+#[cfg(all(feature = "worker", target_arch = "wasm32"))]
+mod http;
+#[cfg(all(feature = "worker", target_arch = "wasm32"))]
+mod tenants;
 
 #[cfg(test)]
 mod tests {

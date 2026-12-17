@@ -5,13 +5,14 @@ Organización derivada de la plantilla `tasks-template` resuelta mediante el set
 oficial de Spec Kit 1.2.2.dev0. Se conservan los IDs T001–T004 del backlog; los
 pasos numerados dentro de cada tarea no crean IDs que colisionen con T005–T014.
 
-**T001–T003 verificadas localmente; T004 pendiente.** El plan fue aprobado por
+**T001–T004 verificadas localmente; gate local listo para revisión.** El plan fue aprobado por
 el propietario el 2026-12-16. Negocio, migraciones y operaciones DB quedan
 autorizados dentro de 001, sujetos al orden y los gates técnicos del plan.
 Los PoC técnicos ya compilan y pasan fmt/check/clippy. El usuario aportó salida
 exitosa de las seis comprobaciones de `cargo xtask smoke-http` en Terminal:
-health, errores API JSON y rutas SPA del PoC verificados en su Mac. Auth, DB y
-RLS de negocio no evaluados. Evidencia vigente: [sesión T001/T002](session-t001-t002.md).
+health, errores API JSON y rutas SPA del PoC verificados en su Mac. Evidencia
+vigente funcional, DB y UI: [sesión T004](session-t004.md). La preparación siguiente
+conserva su contexto histórico; pool remoto pendiente antes del piloto.
 
 ## T001 — Setup y harness compartido
 
@@ -139,11 +140,22 @@ no RPC de negocio SQL ni cambio automático de hosting.
 
 ## T004 — Historias de usuario, contratos y gate 001
 
-- [ ] T004 [US1] Implementar y verificar Auth REST, onboarding idempotente, selección de tienda y permisos en `crates/application/`, `crates/domain/`, `crates/contracts/`, `apps/api/src/{auth,tenants}.rs`, `apps/web/src/` y `tests/foundation/tests/{auth,tenancy,e2e}.rs`; resolver P2 antes de cerrar el gate.
+- [x] T004 [US1/US2] Implementar y verificar Auth REST, onboarding idempotente, selección de tienda y permisos en `crates/application/`, `crates/domain/`, `crates/contracts/`, `apps/api/src/{auth,tenants}.rs`, `apps/web/src/` y `tests/foundation/tests/{auth,tenancy,e2e}.rs`; resolver P2 antes de cerrar el gate.
 
 Depende de T003; la aprobación expresa del plan ya fue concedida. US1 corresponde a P1 de la spec: OWNER
 inicia sesión, crea tienda atómica y selecciona tiendas propias. US2 corresponde
-a P2: OWNER añade SELLER en flujo restringido; su detalle espera decisión.
+a P2: OWNER añade SELLER existente por UUID, sin invitaciones. El propietario
+aprobó expresamente ese flujo y la cuota FREE de un miembro al continuar T004.
+
+Seguimiento incremental verificado; evidencia en [session-t004.md](session-t004.md):
+- [x] T004-A Auth REST real, confirmación por código, cookies HTTPS, CSRF y refresh concurrente.
+- [x] T004-B Alta atómica/idempotente, listado/selección y aislamiento API A/B.
+- [x] T004-C SELLER restringido con cuota bajo lock e idempotencia.
+- [x] T004-D UI, OpenAPI, E2E Rust, reproducibilidad y revisión técnica del gate local.
+
+Gate local listo para revisión de entrega; no se abrió 002. CI Linux no ejecutada
+en GitHub, ni Hyperdrive/pool/caché/TLS remoto certificados. Prueba remota antes
+del piloto con autorización cloud separada; no se infiere del local.
 
 | Historia | Orden de trabajo y prueba independiente |
 |---|---|
@@ -151,7 +163,7 @@ a P2: OWNER añade SELLER en flujo restringido; su detalle espera decisión.
 | US1/P1 — Alta | Tests de creación tenant+OWNER+FREE y auditoría/idempotencia atómicas; reintento igual no duplica, cuerpo distinto 409 y concurrencia deja un resultado. Inyectar fallo intermedio y probar cero efectos parciales |
 | US1/P1 — Multitienda | Listado paginado propio, selección de membresía activa, 401 sin sesión; A contra B no obtiene datos; rol/plan/payload malicioso no eleva permisos. RLS y API reales |
 | US1/P1 — UI | Español peruano, responsive, foco y teclado, vacío/error/carga, selector y logout. Componentes Wasm y E2E Rust: login→alta→selector→logout, más denegación A/B |
-| US2/P2 — SELLER (por decidir) | Propuesta: usuario ya registrado, solo OWNER añade, siempre SELLER, sin invitación externa; capacidad bajo lock y auditoría/idempotencia. FREE+OWNER rechaza segundo miembro. Fixture con plan de capacidad mayor: dos altas por último cupo dejan una. SELLER no administra roles/planes |
+| US2/P2 — SELLER (aprobado) | Propuesta: usuario ya registrado, solo OWNER añade, siempre SELLER, sin invitación externa; capacidad bajo lock y auditoría/idempotencia. FREE+OWNER rechaza segundo miembro. Fixture con plan de capacidad mayor: dos altas por último cupo dejan una. SELLER no administra roles/planes |
 
 1. Fijar límites de DTO/paginación/errores pendientes antes de implementar rutas,
    con tests y `contracts/openapi.json`. No aceptar rol/plan/actor del body.
@@ -166,7 +178,7 @@ a P2: OWNER añade SELLER en flujo restringido; su detalle espera decisión.
 6. Revisar todos los criterios de DoD en plan.md. P2 pospuesta no cuenta como
    cumplimiento total sin aceptación del recorte. No abrir 002 antes del gate.
 
-## Revisión de arranque: 2026-12-16
+## Registro histórico de arranque: 2026-12-16
 
 Solicitud actual: preparación del entorno y plan, sin implementación funcional.
 Se reejecutaron setups oficiales plan/tasks y check-prerequisites sobre la misma
@@ -180,8 +192,8 @@ T001/T002 parciales; T003/T004 pendientes. Ninguna casilla cambia a completada.
 ## Dependencias, paralelismo y estado
 
 T001 → T002 → T003 → T004 → gate 001. US2 depende de identidad/tenant de US1 y
-de decisión de alcance. T001/T002 tienen evidencia local; corresponde continuar
-T003 sin saltar transacciones/RLS/TLS. La aprobación no elimina sus gates.
+de decisión de alcance, ya aprobada para P2. T001–T004 tienen evidencia local.
+Corresponde revisar el gate de entrega sin saltar pruebas remotas antes del piloto.
 
 Tras T001, las lecturas/revisiones de componentes y contratos pueden hacerse en
 paralelo sobre archivos distintos; DB, migraciones y cambios dependientes se
@@ -189,4 +201,4 @@ mantienen secuenciales. Esta revisión no delegó trabajo a otros agentes.
 
 Cobertura: T001 setup/harness/seguridad CI; T002 builds/routing/health; T003
 transacciones/RLS/roles/grants; T004 todos los criterios funcionales P1 y P2 más
-contratos/UI. T001–T003 marcadas por sus evidencias locales; T004 pendiente.
+contratos/UI. T001–T004 marcadas por evidencia local; ninguna tarea de 002 iniciada.

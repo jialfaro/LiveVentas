@@ -1,0 +1,398 @@
+//! UI CSR Rust. Solo DTO públicos y CSRF en memoria; nunca lee JWT o cookies.
+use leptos::{prelude::*, wasm_bindgen::JsCast};
+use leptos_router::hooks::{use_location, use_navigate};
+use liveventas_contracts::TenantList;
+use serde_json::{json, Value};
+use wasm_bindgen_futures::JsFuture;
+
+#[derive(Clone, Copy)]
+struct Client {
+    csrf: RwSignal<String>,
+}
+impl Client {
+    async fn call(
+        self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        key: Option<String>,
+    ) -> Result<Value, String> {
+        let init = web_sys::RequestInit::new();
+        init.set_method(method);
+        init.set_credentials(web_sys::RequestCredentials::SameOrigin);
+        if let Some(body) = body {
+            init.set_body(&body.to_string().into());
+        }
+        let request = web_sys::Request::new_with_str_and_init(path, &init)
+            .map_err(|_| "No se pudo preparar la solicitud")?;
+        request
+            .headers()
+            .set("Content-Type", "application/json")
+            .map_err(|_| "Error de solicitud")?;
+        if method != "GET" {
+            request
+                .headers()
+                .set("X-CSRF-Token", &self.csrf.get_untracked())
+                .map_err(|_| "Error de solicitud")?;
+        }
+        if let Some(key) = key {
+            request
+                .headers()
+                .set("Idempotency-Key", &key)
+                .map_err(|_| "Error de solicitud")?;
+        }
+        let window = web_sys::window().ok_or("Navegador no disponible")?;
+        let response: web_sys::Response = JsFuture::from(window.fetch_with_request(&request))
+            .await
+            .map_err(|_| "No se pudo conectar. Revisa tu conexión e inténtalo nuevamente")?
+            .dyn_into()
+            .map_err(|_| "Respuesta inesperada")?;
+        if let Ok(Some(token)) = response.headers().get("X-CSRF-Token") {
+            self.csrf.set(token);
+        }
+        let text = JsFuture::from(response.text().map_err(|_| "Respuesta inesperada")?)
+            .await
+            .map_err(|_| "No se pudo leer la respuesta")?
+            .as_string()
+            .ok_or("Respuesta inesperada")?;
+        let result: Value =
+            serde_json::from_str(&text).map_err(|_| "Respuesta inesperada del servicio")?;
+        if !response.ok() {
+            return Err(result["message"]
+                .as_str()
+                .unwrap_or("No se pudo completar la operación")
+                .into());
+        }
+        if let Some(token) = result["csrf_token"].as_str() {
+            self.csrf.set(token.into());
+        }
+        Ok(result)
+    }
+    async fn session(self) -> Result<Value, String> {
+        match self.call("GET", "/v1/auth/session", None, None).await {
+            Ok(session) => Ok(session),
+            Err(_) => {
+                self.call("POST", "/v1/auth/refresh", None, None).await?;
+                self.call("GET", "/v1/auth/session", None, None).await
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Console() -> impl IntoView {
+    let location = use_location();
+    let navigate = StoredValue::new_local(use_navigate());
+    let client = Client {
+        csrf: RwSignal::new(String::new()),
+    };
+    let busy = RwSignal::new(true);
+    let authenticated = RwSignal::new(false);
+    let message = RwSignal::new(String::new());
+    let email = RwSignal::new(String::new());
+    let password = RwSignal::new(String::new());
+    let code = RwSignal::new(String::new());
+    let registered = RwSignal::new(false);
+    let name = RwSignal::new(String::new());
+    let seller = RwSignal::new(String::new());
+    let stores = RwSignal::new(Vec::<(String, String, String)>::new());
+    let next = RwSignal::new(None::<String>);
+    let selected = RwSignal::new(None::<(String, String, String)>);
+    let subscription = RwSignal::new(String::new());
+    let owner = RwSignal::new(false);
+    let can_add = RwSignal::new(false);
+    let my_id = RwSignal::new(String::new());
+    // Mantener clave al reintentar tras error de red; cambiarla al editar el body.
+    let create_key = RwSignal::new(uuid::Uuid::new_v4().to_string());
+    let member_key = RwSignal::new(uuid::Uuid::new_v4().to_string());
+    Effect::new(move |_| {
+        let path = location.pathname.get();
+        busy.set(true);
+        message.set(String::new());
+        selected.set(None);
+        owner.set(false);
+        leptos::task::spawn_local(async move {
+            match client.session().await {
+                Ok(session) => {
+                    let signed_in = session["authenticated"].as_bool().unwrap_or(false);
+                    authenticated.set(signed_in);
+                    my_id.set(session["user_id"].as_str().unwrap_or("").into());
+                    if signed_in && path.starts_with("/tiendas/") {
+                        let id = path.trim_start_matches("/tiendas/");
+                        match client
+                            .call("GET", &format!("/v1/tenants/{id}"), None, None)
+                            .await
+                        {
+                            Ok(store) => {
+                                let role = store["role"].as_str().unwrap_or("").to_owned();
+                                owner.set(role == "OWNER");
+                                selected.set(Some((
+                                    id.into(),
+                                    store["name"].as_str().unwrap_or("").into(),
+                                    role,
+                                )));
+                                match client
+                                    .call(
+                                        "GET",
+                                        &format!("/v1/tenants/{id}/subscription"),
+                                        None,
+                                        None,
+                                    )
+                                    .await
+                                {
+                                    Ok(plan) => {
+                                        can_add.set(
+                                            plan["active_members"].as_i64().unwrap_or(0)
+                                                < plan["max_members"].as_i64().unwrap_or(0),
+                                        );
+                                        subscription.set(format!(
+                                            "Plan {} · {} de {} miembros",
+                                            plan["plan_code"].as_str().unwrap_or(""),
+                                            plan["active_members"],
+                                            plan["max_members"]
+                                        ));
+                                    }
+                                    Err(error) => message.set(error),
+                                }
+                            }
+                            Err(error) => {
+                                selected.set(None);
+                                message.set(error);
+                            }
+                        }
+                    } else if signed_in && path == "/tiendas" {
+                        match client.call("GET", "/v1/tenants", None, None).await {
+                            Ok(list) => {
+                                stores.set(parse_stores(&list));
+                                next.set(list["next_cursor"].as_str().map(str::to_owned));
+                            }
+                            Err(error) => message.set(error),
+                        }
+                    }
+                }
+                Err(error) => {
+                    authenticated.set(false);
+                    message.set(error);
+                }
+            }
+            busy.set(false);
+        });
+    });
+
+    let submit_auth = {
+        move |event: web_sys::SubmitEvent| {
+            event.prevent_default();
+            if busy.get_untracked() {
+                return;
+            }
+            busy.set(true);
+            message.set(String::new());
+            let signup = location.pathname.get_untracked() == "/registro";
+            let confirm = signup && registered.get_untracked();
+            let body = if confirm {
+                json!({"email":email.get_untracked(),"code":code.get_untracked()})
+            } else {
+                json!({"email":email.get_untracked(),"password":password.get_untracked()})
+            };
+            password.set(String::new());
+            leptos::task::spawn_local(async move {
+                let path = if confirm {
+                    "/v1/auth/confirm"
+                } else if signup {
+                    "/v1/auth/signup"
+                } else {
+                    "/v1/auth/login"
+                };
+                match client.call("POST", path, Some(body), None).await {
+                    Ok(_) if signup && !confirm => {
+                        registered.set(true);
+                        message.set("Revisa tu correo e ingresa el código de confirmación".into());
+                    }
+                    Ok(_) => {
+                        authenticated.set(true);
+                        navigate.with_value(|go| go("/tiendas", Default::default()));
+                    }
+                    Err(error) => message.set(error),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let create = {
+        move |event: web_sys::SubmitEvent| {
+            event.prevent_default();
+            if busy.get_untracked() {
+                return;
+            }
+            busy.set(true);
+            message.set(String::new());
+            let body = json!({"name":name.get_untracked()});
+            leptos::task::spawn_local(async move {
+                match client
+                    .call(
+                        "POST",
+                        "/v1/tenants",
+                        Some(body),
+                        Some(create_key.get_untracked()),
+                    )
+                    .await
+                {
+                    Ok(store) => {
+                        create_key.set(uuid::Uuid::new_v4().to_string());
+                        navigate.with_value(|go| {
+                            go(
+                                &format!("/tiendas/{}", store["id"].as_str().unwrap_or("")),
+                                Default::default(),
+                            )
+                        });
+                    }
+                    Err(error) => message.set(error),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let add_seller = move |event: web_sys::SubmitEvent| {
+        event.prevent_default();
+        if busy.get_untracked() {
+            return;
+        }
+        let Some((id, _, _)) = selected.get_untracked() else {
+            return;
+        };
+        busy.set(true);
+        message.set(String::new());
+        let body = json!({"user_id":seller.get_untracked()});
+        leptos::task::spawn_local(async move {
+            match client
+                .call(
+                    "POST",
+                    &format!("/v1/tenants/{id}/memberships"),
+                    Some(body),
+                    Some(member_key.get_untracked()),
+                )
+                .await
+            {
+                Ok(_) => {
+                    member_key.set(uuid::Uuid::new_v4().to_string());
+                    seller.set(String::new());
+                    message.set("Vendedor añadido".into());
+                }
+                Err(error) => message.set(error),
+            }
+            busy.set(false);
+        });
+    };
+    let logout = {
+        move |_| {
+            if busy.get_untracked() {
+                return;
+            }
+            busy.set(true);
+            leptos::task::spawn_local(async move {
+                match client.call("POST", "/v1/auth/logout", None, None).await {
+                    Ok(_) => {
+                        authenticated.set(false);
+                        selected.set(None);
+                        stores.set(Vec::new());
+                        navigate.with_value(|go| go("/login", Default::default()));
+                    }
+                    Err(error) => {
+                        authenticated.set(false);
+                        message.set(error);
+                    }
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let load_more = move |_| {
+        let Some(cursor) = next.get_untracked() else {
+            return;
+        };
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        leptos::task::spawn_local(async move {
+            match client
+                .call("GET", &format!("/v1/tenants?cursor={cursor}"), None, None)
+                .await
+            {
+                Ok(list) => {
+                    stores.update(|items| items.extend(parse_stores(&list)));
+                    next.set(list["next_cursor"].as_str().map(str::to_owned));
+                }
+                Err(error) => message.set(error),
+            }
+            busy.set(false);
+        });
+    };
+    view! {
+        <main class="console" aria-busy=move || busy.get().to_string()>
+            <header><a class="brand" href="/">"LiveVentas"</a>
+                <nav aria-label="Navegación principal"><a href="/tiendas">"Mis tiendas"</a><a href="/onboarding">"Crear tienda"</a>
+                    <Show when=move || authenticated.get() fallback=|| view! { <a href="/login">"Iniciar sesión"</a> }>
+                        <button id="logout" disabled=move || busy.get() on:click=logout>"Cerrar sesión"</button>
+                    </Show>
+                </nav>
+            </header>
+            <p class="notice">"Desarrollo local · datos de prueba"</p>
+            <p role="status" aria-live="polite" id="feedback">{move || if busy.get() { "Cargando…".into() } else { message.get() }}</p>
+            <Show when=move || !authenticated.get() fallback=|| ()>
+                <h1>{move || if location.pathname.get()=="/registro" { "Crear cuenta" } else { "Iniciar sesión" }}</h1>
+                <form on:submit=submit_auth>
+                    <label for="email">"Correo electrónico"</label><input id="email" type="email" autocomplete="email" required maxlength="254" prop:value=move || email.get() on:input=move |ev|email.set(event_target_value(&ev))/>
+                    <Show when=move || !registered.get() fallback=move || view! {
+                        <label for="confirm-code">"Código de confirmación"</label><input id="confirm-code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="8" required prop:value=move || code.get() on:input=move |ev|code.set(event_target_value(&ev))/>
+                    }>
+                        <label for="password">"Contraseña (mínimo 12 caracteres)"</label><input id="password" type="password" autocomplete=move || if location.pathname.get()=="/registro" { "new-password" } else { "current-password" } minlength="12" maxlength="128" required prop:value=move || password.get() on:input=move |ev|password.set(event_target_value(&ev))/>
+                    </Show>
+                    <button id="auth-submit" type="submit" disabled=move || busy.get()>{move || if registered.get() { "Confirmar correo" } else if location.pathname.get()=="/registro" { "Registrarme" } else { "Ingresar" }}</button>
+                </form>
+                <p><a href="/registro">"Crear una cuenta"</a>" · "<a href="/login">"Ya tengo cuenta"</a></p>
+            </Show>
+            <Show when=move || authenticated.get()>
+                <details><summary>"Mi identificador de usuario"</summary><p>"Compártelo con el propietario si necesitas acceso como vendedor: "<code>{move || my_id.get()}</code></p></details>
+                <Show when=move || location.pathname.get()=="/onboarding">
+                    <h1>"Crear tu tienda"</h1><p>"Empiezas en FREE con un miembro: tú como propietario."</p>
+                    <form on:submit=create><label for="store-name">"Nombre de la tienda"</label><input id="store-name" required maxlength="80" prop:value=move || name.get() on:input=move |ev| { name.set(event_target_value(&ev)); create_key.set(uuid::Uuid::new_v4().to_string()); }/>
+                    <button id="create-store" disabled=move || busy.get()>"Crear tienda"</button></form>
+                </Show>
+                <Show when=move || location.pathname.get()=="/tiendas">
+                    <h1>"Mis tiendas"</h1><Show when=move || stores.get().is_empty()><p>"Aún no tienes tiendas. Crea la primera para comenzar."</p><a href="/onboarding">"Crear mi primera tienda"</a></Show>
+                    <ul id="store-list">{move || stores.get().into_iter().map(|(id,name,role)|view! { <li><a href=format!("/tiendas/{id}")>{name}</a><span>{role_label(&role)}</span></li> }).collect_view()}</ul>
+                    <Show when=move || next.get().is_some()><button disabled=move || busy.get() on:click=load_more>"Ver más tiendas"</button></Show>
+                </Show>
+                <Show when=move || location.pathname.get().starts_with("/tiendas/")>
+                    <Show when=move || selected.get().is_some()>
+                        <h1 id="selected-store">{move || selected.get().map(|(_,name,_)|name).unwrap_or_default()}</h1>
+                        <p>{move || subscription.get()}</p><p>"Tu rol: "{move || selected.get().map(|(_,_,role)|role_label(&role)).unwrap_or_default()}</p>
+                        <Show when=move || owner.get()>
+                            <h2>"Añadir vendedor"</h2><p>"Solo usuarios registrados, por UUID. No se envían invitaciones. FREE no tiene cupos adicionales."</p>
+                            <form on:submit=add_seller><label for="seller-id">"UUID del usuario"</label><input id="seller-id" required minlength="36" maxlength="36" prop:value=move || seller.get() on:input=move |ev| { seller.set(event_target_value(&ev)); member_key.set(uuid::Uuid::new_v4().to_string()); }/>
+                            <button disabled=move || busy.get() || !can_add.get()>"Añadir vendedor"</button></form>
+                        </Show>
+                    </Show>
+                </Show>
+            </Show>
+        </main>
+    }
+}
+fn role_label(role: &str) -> &'static str {
+    if role == "OWNER" {
+        "Propietario"
+    } else {
+        "Vendedor"
+    }
+}
+fn parse_stores(value: &Value) -> Vec<(String, String, String)> {
+    serde_json::from_value::<TenantList>(value.clone())
+        .map(|list| {
+            list.items
+                .into_iter()
+                .map(|item| (item.id.to_string(), item.name, item.role))
+                .collect()
+        })
+        .unwrap_or_default()
+}

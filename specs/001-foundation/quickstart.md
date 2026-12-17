@@ -1,11 +1,56 @@
 # Validación prevista — 001
 
-**Estado: T001–T003 validadas localmente; aplicación de negocio T004 pendiente.**
+**Estado: T001–T004 validadas localmente; gate local listo para revisión.**
 Check/clippy por target, formato, builds y pruebas HTTP del scaffold pasan.
 PostgreSQL real, TLS, transacciones, RLS y restricciones de Data API pasan en el
-entorno local. Auth de la aplicación, onboarding y pool remoto siguen pendientes.
+entorno local. Auth real, onboarding, cuotas y E2E pasan; el pool remoto sigue
+pendiente antes del piloto. No se inició 002 ni se desplegó la aplicación.
 Prerrequisitos/instalación: [development-environment.md](../../docs/development-environment.md).
-Resultados que sí se observaron: [validation-report.md](validation-report.md).
+Resultados que sí se observaron: [sesión T004](session-t004.md).
+
+## Auth y tiendas por HTTPS
+
+Con Supabase local saludable, activar CARGO_HOME/RUSTUP_HOME/PATH como indica README.
+Si se actualizó la plantilla de correo en un stack anterior, detener **solo**
+`liveventas-foundation-local` con `supabase stop --project-id liveventas-foundation-local`
+y arrancar con `supabase start --network-id liveventas-foundation-loopback`;
+conservar backup/volúmenes. No copiar la salida de claves.
+
+```bash
+cargo xtask prepare-postgres
+cargo xtask migrate-foundation
+cargo xtask prepare-auth
+cargo xtask build-auth
+export WRANGLER_SEND_METRICS=false
+export WRANGLER_WRITE_LOGS=false
+tooling/wrangler/node_modules/.bin/wrangler dev --local \
+  --config .tools/foundation-auth/wrangler.toml \
+  --https-cert-path .tools/postgres-tls/server.crt \
+  --https-key-path .tools/postgres-tls/server.key
+```
+
+Registrar usuario sintético en https://127.0.0.1:8788/registro y confirmar con el
+código de Mailpit http://127.0.0.1:54324. Login, crear tienda, selector y logout.
+Identificador propio en «Mi identificador de usuario»; el OWNER lo usa para añadir
+SELLER si hay cupo. FREE incluye solo al OWNER; no existe compra/cambio de plan.
+Las credenciales locales se generan bajo .tools/foundation-auth (directorio 700,
+archivo .dev.vars 600). No se añaden al repo ni al bundle. HTTP ordinario del
+scaffold no habilita Auth: requiere HTTPS. Ninguna confianza global se modifica.
+
+Con 8788 y 9515 libres y ChromeDriver compatible:
+
+```bash
+cargo xtask test-auth
+cargo test --locked -p liveventas-persistence --features native,test-support --test rls --test onboarding
+cargo xtask verify-clean-foundation
+```
+
+Test-auth compila UI/Worker local y ejecuta Auth, tenancy, E2E y abuso. Usa Chrome
+headless con perfil efímero y emulación de 390 px. CHROMEDRIVER/CHROME_BINARY son
+overrides opcionales del harness; no habilitar acceso WebDriver al navegador personal.
+Verify-clean inicia otro stack nuevo en 54331/54332/54334, aplica ambas migraciones,
+prueba DB/HTTPS/Auth/API/UI y lo detiene conservando volúmenes. Nunca resetea el
+stack habitual. Requiere esas herramientas/TLS ya preparados, no reinstala el Mac.
 
 ## Scaffold 001 verificado
 
@@ -22,7 +67,7 @@ cargo xtask test-http
 cargo audit
 ```
 
-Test-http exige 8788 libre, arranca Wrangler solo en loopback, comprueba nueve
+Test-http exige 8788 libre, arranca Wrangler solo en loopback, comprueba catorce
 casos HTTP y assets Wasm/JS/CSS, y cierra su servidor. No usa el PoC 8787 ni DB.
 Para ver el scaffold: ejecutar Wrangler con apps/api/wrangler.toml y abrir 8788;
 detenerlo antes de test-http. UI en / y /fundamentos. API health status=ok.

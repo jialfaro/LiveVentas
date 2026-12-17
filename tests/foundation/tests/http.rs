@@ -14,6 +14,16 @@ fn json_api_and_spa_share_origin_without_html_api_fallback() {
         ("GET", "/v1/missing", true, 404),
         ("GET", "/", true, 200),
         ("GET", "/fundamentos", true, 200),
+        ("GET", "/login", true, 200),
+        ("GET", "/registro", true, 200),
+        ("GET", "/onboarding", true, 200),
+        ("GET", "/tiendas", true, 200),
+        (
+            "GET",
+            "/tiendas/20000000-0000-4000-8000-000000000001",
+            true,
+            200,
+        ),
     ] {
         let mut request = Command::new("curl");
         request.args([

@@ -1,4 +1,6 @@
 //! Adaptador PostgreSQL. El llamador valida Auth antes de fijar identidad.
+pub mod tenancy;
+pub use tokio_postgres::{config::Host as PgHost, Config as PgConfig};
 #[cfg(all(feature = "native", target_arch = "wasm32"))]
 compile_error!("La feature native no se compila para Wasm; usar worker por separado");
 #[cfg(all(feature = "worker", not(target_arch = "wasm32")))]

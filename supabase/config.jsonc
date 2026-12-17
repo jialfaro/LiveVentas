@@ -25,8 +25,8 @@
   },
   "auth": {
     "enabled": true,
-    "site_url": "http://127.0.0.1:8787",
-    "additional_redirect_urls": ["https://127.0.0.1:8787"],
+    "site_url": "https://127.0.0.1:8788",
+    "additional_redirect_urls": [],
     "jwt_expiry": 3600,
     "enable_refresh_token_rotation": true,
     "refresh_token_reuse_interval": 10,
@@ -37,7 +37,13 @@
       "enabled": true,
       "double_confirm_changes": true,
       "enable_confirmations": true,
-      "secure_password_change": true
+      "secure_password_change": true,
+      "template": {
+        "confirmation": {
+          "subject": "Confirma tu cuenta de LiveVentas local",
+          "content_path": "./supabase/templates/confirmation.html"
+        }
+      }
     },
     "sms": { "enabled": false }
   },

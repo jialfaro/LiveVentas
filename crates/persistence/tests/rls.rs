@@ -10,7 +10,12 @@ async fn native_tls_rls_and_transaction_isolation() {
     let mut config = tokio_postgres::Config::new();
     config
         .host("127.0.0.1")
-        .port(54322)
+        .port(
+            std::env::var("LIVEVENTAS_TEST_DB_PORT")
+                .unwrap_or_else(|_| "54322".into())
+                .parse()
+                .unwrap(),
+        )
         .dbname("postgres")
         .user("liveventas_runtime")
         .password(&password);
@@ -21,7 +26,12 @@ async fn native_tls_rls_and_transaction_isolation() {
     wrong
         .host("wrong-host.invalid")
         .hostaddr(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
-        .port(54322)
+        .port(
+            std::env::var("LIVEVENTAS_TEST_DB_PORT")
+                .unwrap_or_else(|_| "54322".into())
+                .parse()
+                .unwrap(),
+        )
         .dbname("postgres")
         .user("liveventas_runtime")
         .password(&password);

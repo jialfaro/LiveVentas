@@ -3,9 +3,14 @@
 CLI fijado: 3.6.0. `supabase init` genera config.jsonc en esta versión; no se
 mantiene un config.toml paralelo. Proyecto local `liveventas-foundation-local`,
 PostgreSQL 17, Auth REST y bandeja de correo de pruebas. Migración privada
-202612160001 aplicada/verificada localmente; fixtures sintéticas separadas en
+202612160001 y ampliación 202612160002 aplicadas/verificadas localmente; fixtures sintéticas separadas en
 spikes/001-postgres. Storage, Realtime, Studio, Edge Runtime y Analytics
 desactivados; no se requiere ninguna clave externa ni cuenta cloud.
+
+T004 usa correo de confirmación por código en supabase/templates/confirmation.html;
+solo Mailpit local, sin SMTP externo. Auth/UI requieren HTTPS en 8788. Una instalación
+anterior debe reiniciar solo este stack, conservando backup/volúmenes, para activar
+la plantilla. [Comandos Auth y arranque vacío](../specs/001-foundation/quickstart.md).
 
 Desde la raíz de LiveVentas con Docker Desktop disponible:
 

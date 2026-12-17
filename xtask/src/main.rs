@@ -1,4 +1,6 @@
 //! Harness de los PoC técnicos; no contiene casos de uso de negocio.
+mod auth;
+mod clean;
 mod foundation;
 mod local_stack;
 mod postgres;
@@ -100,6 +102,10 @@ fn execute() -> Result<(), String> {
         }
         Some("build-worker") => build_worker(&root),
         Some("test-http") => foundation::test_http(&root),
+        Some("prepare-auth") => auth::prepare(&root),
+        Some("build-auth") => auth::build(&root),
+        Some("test-auth") => auth::test(&root),
+        Some("verify-clean-foundation") => clean::verify(&root),
         Some("prepare-postgres") => postgres::prepare(&root),
         Some("test-postgres-probe") => postgres::test(&root),
         Some("migrate-foundation") => postgres::migrate(&root),
@@ -128,7 +134,7 @@ fn execute() -> Result<(), String> {
             build_worker(&root)
         }
         _ => Err(
-            "Uso: cargo xtask doctor|check-spikes|build-worker|build-spikes|smoke-http|check-local-stack|check-repository|build-api|build-foundation|test-http|prepare-postgres|build-postgres-probe|test-postgres-probe|migrate-foundation|test-rls-worker|test-data-api|test-db-constraints".to_owned(),
+            "Uso: cargo xtask doctor|check-spikes|build-worker|build-spikes|smoke-http|check-local-stack|check-repository|build-api|build-foundation|test-http|prepare-postgres|build-postgres-probe|test-postgres-probe|migrate-foundation|test-rls-worker|test-data-api|test-db-constraints|prepare-auth|build-auth|test-auth|verify-clean-foundation".to_owned(),
         ),
     }
 }

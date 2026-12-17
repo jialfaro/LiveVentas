@@ -12,6 +12,14 @@ sin/con CA comprueban ese tramo, distinto del Socket directo STARTTLS obligatori
 NoTls solo en conector local-probe explícito de loopback, no producción ni prueba
 de TLS en ese tramo. Pool/caché Hyperdrive remoto y Auth BFF siguen pendientes.
 
+Actualización T004: P2 restringido aprobado. Auth REST real, cookies HTTPS/CSRF,
+expiración, refresh concurrente y logout pasan; ver [sesión T004](session-t004.md).
+WebDriver evaluado: cliente W3C HTTP escrito en Rust sobre curl ya disponible,
+sin scripts JS ni dependencia adicional de runtime. Sesiones Chrome headless
+con perfiles efímeros y emulación de 390 px; componentes con wasm-bindgen-test.
+Wrangler/workerd local no aceptó redirect=error: modo manual y rechazo de 3xx
+mantienen credenciales en el origen configurado. No se habilita seguimiento.
+
 ## Toolchain y Wasm browser
 
 Decisión: candidato Rust 1.100.1 estable, Leptos 0.8.23, Router 0.8.17 y Trunk

@@ -7,11 +7,16 @@ publish.workspace = true
 
 [features]
 default = []
-browser = ["dep:leptos", "dep:leptos_router"]
+browser = ["dep:leptos", "dep:leptos_router", "dep:web-sys", "dep:wasm-bindgen-futures", "dep:serde_json", "dep:liveventas-contracts", "dep:uuid"]
 
 [dependencies]
 leptos = { workspace = true, optional = true }
 leptos_router = { workspace = true, optional = true }
+liveventas-contracts = { path = "../../crates/contracts", optional = true }
+serde_json = { workspace = true, optional = true }
+uuid = { workspace = true, features = ["v4", "js"], optional = true }
+wasm-bindgen-futures = { version = "=0.4.80", optional = true }
+web-sys = { version = "=0.3.107", optional = true, features = ["Window", "Request", "RequestInit", "RequestCredentials", "Response", "Headers", "HtmlInputElement", "Event", "SubmitEvent"] }
 
 [dev-dependencies]
 wasm-bindgen-test = "=0.3.80"

@@ -4,12 +4,15 @@ Prefijo /v1; JSON; sesión navegador mediante cookie HttpOnly Auth/BFF Rust con 
 |---|---|
 | GET /health | health técnico sin secretos |
 | POST /auth/signup | registro mediante Auth REST |
+| POST /auth/confirm | verificar código de correo por BFF, establecer cookies sin JWT en URL |
 | POST /auth/login | inicio de sesión, cookies seguras |
 | POST /auth/refresh | renovar sesión |
 | POST /auth/logout | cerrar y eliminar sesión |
 | GET /auth/session | perfil mínimo y estado de sesión |
 | POST /tenants | crear tienda + OWNER + FREE |
 | GET /tenants | tiendas propias |
+| GET /tenants/{tenantId} | selección de tienda con membresía activa |
+| POST /tenants/{tenantId}/memberships | OWNER añade SELLER existente por UUID, cuota e idempotencia; sin invitaciones |
 | GET/POST /tenants/{tenantId}/products | catálogo |
 | PATCH /tenants/{tenantId}/variants/{id} | actualizar variante |
 | POST /tenants/{tenantId}/inventory/adjustments | ajustar stock (OWNER) |

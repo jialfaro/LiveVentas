@@ -8,6 +8,9 @@ publish.workspace = true
 [dev-dependencies]
 liveventas-contracts = { path = "../../crates/contracts" }
 serde_json.workspace = true
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 openapiv3 = "=2.2.0"
 url = "=2.5.9"
+base64 = "=0.22.1"
+hmac = "=0.13.0"
+sha2 = "=0.11.3"

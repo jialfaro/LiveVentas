@@ -12,9 +12,11 @@ env:
 jobs:
   postgres-local:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       WRANGLER_WRITE_LOGS: 'false'
+      CHROMEDRIVER: ${{ github.workspace }}/.tools/browser/chromedriver-linux64/chromedriver
+      CHROME_BINARY: ${{ github.workspace }}/.tools/browser/chrome-linux64/chrome
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
@@ -24,6 +26,12 @@ jobs:
           node-version: '22.22.3'
       - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
       - run: cargo install --locked --version 0.9.0 worker-build
+      - run: cargo install --locked --version 0.22.2 trunk
+      - run: mkdir -p .tools/browser
+      - run: curl --fail --location --proto '=https' --tlsv1.2 https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip --output .tools/browser/chrome.zip
+      - run: curl --fail --location --proto '=https' --tlsv1.2 https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chromedriver-linux64.zip --output .tools/browser/driver.zip
+      - run: unzip -q .tools/browser/chrome.zip -d .tools/browser
+      - run: unzip -q .tools/browser/driver.zip -d .tools/browser
       - run: npm ci --prefix tooling/wrangler
       - run: mkdir -p .tools/downloads .tools/bin
       - run: curl --fail --location --proto '=https' --tlsv1.2 https://github.com/supabase/cli/releases/download/v3.6.0/supabase_3.6.0_linux_amd64.tar.gz --output .tools/downloads/supabase_3.6.0_linux_amd64.tar.gz
@@ -35,12 +43,14 @@ jobs:
       - run: cargo xtask prepare-postgres
       - run: cargo xtask test-postgres-probe
       - run: cargo xtask migrate-foundation
-      - run: cargo clippy --locked -p liveventas-persistence --no-default-features --features native --all-targets -- -D warnings
-      - run: cargo test --locked -p liveventas-persistence --no-default-features --features native --test rls
+      - run: cargo clippy --locked -p liveventas-persistence --no-default-features --features native,test-support --all-targets -- -D warnings
+      - run: cargo test --locked -p liveventas-persistence --no-default-features --features native,test-support --test rls --test onboarding
       - run: cargo check --locked -p liveventas-persistence --no-default-features --features worker --target wasm32-unknown-unknown
       - run: cargo xtask test-rls-worker
       - run: cargo xtask test-data-api
       - run: cargo xtask test-db-constraints
+      - run: cargo xtask test-auth
+      - run: cargo xtask verify-clean-foundation
       - if: always() && steps.supabase_cli.outcome == 'success'
         run: .tools/bin/supabase stop --project-id liveventas-foundation-local
   native:
@@ -53,8 +63,8 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
       - run: cargo fmt --all -- --check
       - run: cargo xtask check-repository
-      - run: cargo clippy --locked -p xtask -p liveventas-contracts -p liveventas-api -- -D warnings
-      - run: cargo test --locked -p xtask -p liveventas-api -p liveventas-contracts
+      - run: cargo clippy --locked -p xtask -p liveventas-contracts -p liveventas-api -p liveventas-domain -p liveventas-application -- -D warnings
+      - run: cargo test --locked -p xtask -p liveventas-api -p liveventas-contracts -p liveventas-domain -p liveventas-application
       - run: cargo test --locked -p liveventas-foundation-tests --test openapi
       - run: cargo install --locked --version 0.23.0 cargo-audit
       # Vulnerabilidades bloquean. Advertencias de mantenimiento siguen visibles.

@@ -3,7 +3,12 @@
 Fecha: 2026-12-16. Raíz verificada:
 `/Users/alexis/Documents/proyectos/personal/LiveVentas`.
 
-**Estado vigente T003:** conectores Rust nativo/Worker, TLS, migración privada con
+**Estado vigente T004:** Auth BFF HTTPS, onboarding/idempotencia, cuotas SELLER,
+UI y E2E Rust pasan. Nuevo stack vacío probado sin reset del habitual. Ver
+[quickstart](../specs/001-foundation/quickstart.md) e [informe T004](../specs/001-foundation/session-t004.md).
+Los apartados siguientes conservan evidencias históricas.
+
+**Estado T003:** conectores Rust nativo/Worker, TLS, migración privada con
 SHA256, RLS A/B y Data API verificados contra PostgreSQL local real. Certificados
 y claves solo en .tools/postgres-tls; no se cambió el llavero del Mac. Comandos y
 límites del proxy TLS/pool remoto: [spike PostgreSQL](../spikes/001-postgres/README.md)

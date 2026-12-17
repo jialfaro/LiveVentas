@@ -1,8 +1,26 @@
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-body { margin: 0; padding: 1.5rem; }
+:root { color-scheme: light; font-family: system-ui, sans-serif; color: #152d24; background: #f4f7f4; }
+body { margin: 0; padding: 1rem; }
 main { max-width: 42rem; margin: 4rem auto; }
 h1 { line-height: 1.1; }
 p { line-height: 1.6; }
-a { color: light-dark(#174bb3, #9cc3ff); }
+a { color: #174f39; }
 a:focus-visible { outline: 3px solid currentColor; outline-offset: 5px; }
 @media (max-width: 40rem) { main { margin-top: 2rem; } }
+* { box-sizing: border-box; }
+.console { max-width: 58rem; margin: 0 auto; padding: 1.25rem; }
+header { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: center; justify-content: space-between; padding-block: .75rem 1.5rem; border-bottom: 1px solid #d4ddd9; }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.brand { font-size: 1.5rem; font-weight: 750; text-decoration: none; }
+.notice { color: #52645e; font-size: .875rem; }
+form { display: grid; gap: .65rem; width: min(100%, 28rem); margin-block: 1.5rem; }
+input, button { font: inherit; min-height: 2.75rem; border-radius: .5rem; padding: .65rem .85rem; }
+input { width: 100%; border: 1px solid #73867d; background: white; color: #152d24; margin-bottom: .5rem; }
+button { background: #174f39; color: white; border: 1px solid #174f39; cursor: pointer; font-weight: 650; }
+button:disabled { opacity: .6; cursor: wait; }
+:focus-visible { outline: 3px solid #cc7400; outline-offset: 3px; }
+#feedback { min-height: 1.6em; color: #654b18; overflow-wrap: anywhere; }
+#store-list { list-style: none; padding: 0; display: grid; gap: .75rem; }
+#store-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; border: 1px solid #d4ddd9; border-radius: .75rem; padding: 1rem; background: white; }
+#store-list span { font-size: .8rem; color: #52645e; }
+code { overflow-wrap: anywhere; }
+@media (max-width: 38rem) { .console { padding: 1rem; } header { align-items: flex-start; } nav { width: 100%; gap: .85rem; } h1 { font-size: 1.75rem; } }

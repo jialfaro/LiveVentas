@@ -10,10 +10,14 @@ default = []
 native = ["dep:tokio", "dep:rustls", "dep:tokio-postgres-rustls", "tokio-postgres/runtime"]
 worker = ["dep:worker"]
 local-probe = ["worker"]
+test-support = []
 
 [dependencies]
 tokio-postgres.workspace = true
 uuid.workspace = true
+liveventas-domain = { path = "../domain" }
+liveventas-application = { path = "../application" }
+sha2 = "=0.11.3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "=1.54.2", optional = true, features = ["rt", "macros", "net"] }
@@ -25,7 +29,12 @@ worker = { workspace = true, optional = true }
 
 [dev-dependencies]
 liveventas-postgres-checks = { path = "../../spikes/001-postgres/checks" }
+uuid = { workspace = true, features = ["v4", "js"] }
 
 [[test]]
 name = "rls"
 required-features = ["native"]
+
+[[test]]
+name = "onboarding"
+required-features = ["native", "test-support"]

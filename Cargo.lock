@@ -1099,9 +1099,25 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 name = "liveventas-api"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "hmac",
+ "liveventas-application",
  "liveventas-contracts",
+ "liveventas-domain",
+ "liveventas-persistence",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
  "uuid",
  "worker",
+]
+
+[[package]]
+name = "liveventas-application"
+version = "0.0.0"
+dependencies = [
+ "liveventas-domain",
 ]
 
 [[package]]
@@ -1113,12 +1129,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "liveventas-domain"
+version = "0.0.0"
+dependencies = [
+ "uuid",
+]
+
+[[package]]
 name = "liveventas-foundation-tests"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
+ "hmac",
  "liveventas-contracts",
  "openapiv3",
  "serde_json",
+ "sha2 0.11.3",
  "url",
  "uuid",
 ]
@@ -1127,8 +1153,11 @@ dependencies = [
 name = "liveventas-persistence"
 version = "0.0.0"
 dependencies = [
+ "liveventas-application",
+ "liveventas-domain",
  "liveventas-postgres-checks",
  "rustls",
+ "sha2 0.11.3",
  "tokio",
  "tokio-postgres",
  "tokio-postgres-rustls",
@@ -1177,6 +1206,10 @@ version = "0.0.0"
 dependencies = [
  "leptos",
  "leptos_router",
+ "liveventas-contracts",
+ "serde_json",
+ "uuid",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]

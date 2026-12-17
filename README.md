@@ -1,7 +1,7 @@
 # LiveVentas — Starter SDD para Codex
-Paquete SDD v0.2 — Rust end-to-end · 16 dic 2026. Nombre provisional. **Estado actual: scaffold técnico 001 ejecutable localmente**, con Leptos CSR, Worker Rust, DTO y health JSON; Auth y tiendas aún no implementados. Sin despliegue ni infraestructura cloud contratada. Las especificaciones siguen siendo la referencia del producto.
+Paquete SDD v0.2 — Rust end-to-end · 16 dic 2026. Nombre provisional. **001 implementada y verificada localmente**: Leptos CSR, Worker Rust, Auth BFF, tiendas e incorporación restringida de SELLER. Gate local listo para revisión; no se inició 002. Sin despliegue ni infraestructura cloud contratada. [Evidencia T004 y límites](specs/001-foundation/session-t004.md).
 
-## Probar el scaffold 001
+## Probar Auth y tiendas 001
 
 Desde la raíz con las herramientas locales ya instaladas:
 
@@ -9,23 +9,28 @@ Desde la raíz con las herramientas locales ya instaladas:
 export CARGO_HOME="$PWD/.tools/cargo"
 export RUSTUP_HOME="$PWD/.tools/rustup"
 export PATH="$PWD/.tools/bin:$CARGO_HOME/bin:$PATH"
-export WRANGLER_LOG_PATH="$PWD/.tools/logs/foundation-dev.log"
 export WRANGLER_SEND_METRICS=false
-cargo xtask build-foundation
-tooling/wrangler/node_modules/.bin/wrangler dev --local --config apps/api/wrangler.toml
+export WRANGLER_WRITE_LOGS=false
+cargo xtask prepare-auth
+cargo xtask build-auth
+tooling/wrangler/node_modules/.bin/wrangler dev --local \
+  --config .tools/foundation-auth/wrangler.toml \
+  --https-cert-path .tools/postgres-tls/server.crt \
+  --https-key-path .tools/postgres-tls/server.key
 ```
 
-Abrir http://127.0.0.1:8788 o /fundamentos; /v1/health responde JSON. Es un
-scaffold identificado como entorno local, sin login simulado ni datos de negocio.
-Detener Wrangler antes de ejecutar `cargo xtask test-http`, que gestiona su propio
-servidor temporal. Comandos completos y resultados: [quickstart 001](specs/001-foundation/quickstart.md)
-y [evidencia T001/T002](specs/001-foundation/session-t001-t002.md).
+Abrir https://127.0.0.1:8788/registro. Registrar únicamente datos sintéticos y
+obtener el código en Mailpit http://127.0.0.1:54324. Después: crear tienda,
+seleccionarla y cerrar sesión. El certificado local requiere aceptación por sitio;
+el harness utiliza CA explícita o un perfil Chrome efímero, sin cambiar el llavero.
+Detener Wrangler antes de las suites: ellas gestionan sus servidores temporales.
+Prerrequisitos DB/TLS/migraciones, pruebas y límites: [quickstart 001](specs/001-foundation/quickstart.md).
 
 Persistencia T003 ya verificada **localmente**: migración privada, TLS, rol mínimo,
-RLS A/B, rollback y Data API sin tablas operativas expuestas. La API de tiendas y
-Auth BFF siguen pendientes de T004. Comandos reproducibles en la
+RLS A/B, rollback y Data API sin tablas operativas expuestas. T004 añade Auth real,
+alta idempotente, selector y cuotas SELLER. Comandos de persistencia en la
 [guía del spike](spikes/001-postgres/README.md) y [evidencia T003](specs/001-foundation/session-t003.md).
-No se certifica el pool Hyperdrive remoto ni se cierra todavía el gate 001.
+No se certifica el pool Hyperdrive remoto. Validación remota antes de piloto con autorización separada.
 ## Decisiones iniciales
 SaaS multi-tenant de ventas y reservas de ropa para Perú. **Rust como único lenguaje de programación de código propio**: storefront interno/ventas y panel administrador Leptos CSR + WebAssembly, API y administración de plataforma en workers-rs, crates compartidos y herramientas Rust. Supabase/PostgreSQL, autenticación REST y RLS. Cloudflare Workers sirve el build estático y el API en un mismo origen. ADR-001 documenta la decisión; SQL declarativo y consultas parametrizadas, HTML/CSS y configuración son excepciones técnicas necesarias, no un segundo stack aplicativo. El JS que generan wasm-bindgen/Trunk/worker-build no se escribe ni mantiene manualmente. Priorizar transacciones orquestadas por Rust usando tokio-postgres/Hyperdrive Free (spike y RLS obligatorios). Si ese camino falla, consultar antes de añadir SQL procedimental.
 ## Arranque con Codex en tu Mac

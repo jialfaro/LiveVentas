@@ -1,5 +1,13 @@
 # Validaciones reales y cierre de preparación — 001
 
+## Estado vigente: T001–T004 verificadas localmente
+
+[Informe T004](session-t004.md): Auth real HTTPS, cookies/CSRF, expiración y refresh
+concurrente; onboarding atómico/idempotente, cuota SELLER, aislamiento API/DB y
+E2E escritorio/móvil pasan. Arranque desde otro stack vacío comprobado sin reset
+del habitual. Gate local listo para revisión; no se inició 002 ni se desplegó.
+Pool remoto y run CI Linux pendientes. Apartados siguientes: registro histórico.
+
 ## Estado vigente: T003 local verificada
 
 [Informe T003](session-t003.md): TLS, transacciones/rollback, rol restringido,

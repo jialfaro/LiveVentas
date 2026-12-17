@@ -4,9 +4,27 @@ fn openapi_parses_and_resolves_local_references() {
     let source = include_str!("../../../contracts/openapi.json");
     let api: openapiv3::OpenAPI = serde_json::from_str(source).unwrap();
     assert_eq!(api.openapi, "3.0.3");
-    assert_eq!(api.paths.paths.len(), 1);
+    assert_eq!(api.paths.paths.len(), 11);
     let json: serde_json::Value = serde_json::from_str(source).unwrap();
     check_references(&json, &json);
+    let mut operations = std::collections::BTreeSet::new();
+    for (_, item) in &api.paths.paths {
+        for (_, operation) in item.as_item().unwrap().iter() {
+            assert!(operations.insert(operation.operation_id.as_ref().unwrap()));
+        }
+    }
+    assert_eq!(operations.len(), 12);
+    for name in [
+        "Credentials",
+        "ConfirmEmail",
+        "CreateTenantRequest",
+        "AddSellerRequest",
+    ] {
+        assert_eq!(
+            json["components"]["schemas"][name]["additionalProperties"],
+            false
+        );
+    }
     assert!(json["paths"]["/health"]["get"]["responses"]["200"].is_object());
     assert_eq!(
         json["components"]["schemas"]["ApiError"]["additionalProperties"],

@@ -108,7 +108,7 @@ pub fn check(root: &Path) -> Result<(), String> {
     for package in metadata["packages"].as_array().ok_or("Sin paquetes")? {
         let name = package["name"].as_str().ok_or("Paquete sin nombre")?;
         let allowed: Option<&[&str]> = match name {
-            "liveventas-domain" => Some(&[]),
+            "liveventas-domain" => Some(&["uuid"]),
             "liveventas-application" => Some(&["liveventas-domain"]),
             "liveventas-contracts" => Some(&["serde", "serde_json", "uuid"]),
             "liveventas-persistence" => Some(&[
@@ -119,6 +119,9 @@ pub fn check(root: &Path) -> Result<(), String> {
                 "tokio-postgres-rustls",
                 "worker",
                 "liveventas-postgres-checks",
+                "liveventas-domain",
+                "liveventas-application",
+                "sha2",
             ]),
             "liveventas-api" => Some(&[
                 "liveventas-contracts",
@@ -126,6 +129,13 @@ pub fn check(root: &Path) -> Result<(), String> {
                 "liveventas-persistence",
                 "worker",
                 "uuid",
+                "liveventas-domain",
+                "serde",
+                "serde_json",
+                "base64",
+                "hmac",
+                "sha2",
+                "futures-util",
             ]),
             "liveventas-web" => Some(&[
                 "liveventas-contracts",
@@ -134,6 +144,9 @@ pub fn check(root: &Path) -> Result<(), String> {
                 "leptos_router",
                 "web-sys",
                 "wasm-bindgen-test",
+                "wasm-bindgen-futures",
+                "serde_json",
+                "uuid",
             ]),
             _ => None,
         };

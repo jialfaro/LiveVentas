@@ -36,6 +36,16 @@ pub(crate) fn start_worker(
     address: &str,
     extra_env: &[(&str, String)],
 ) -> Result<LocalWorker, String> {
+    start_worker_with_args(root, config, address, extra_env, &[])
+}
+
+pub(crate) fn start_worker_with_args(
+    root: &Path,
+    config: &str,
+    address: &str,
+    extra_env: &[(&str, String)],
+    extra_args: &[&str],
+) -> Result<LocalWorker, String> {
     // No ejecutar suites contra un proceso anterior o ajeno.
     drop(
         TcpListener::bind(address)
@@ -43,6 +53,7 @@ pub(crate) fn start_worker(
     );
     let child = Command::new(root.join("tooling/wrangler/node_modules/.bin/wrangler"))
         .args(["dev", "--local", "--config", config])
+        .args(extra_args)
         .env("WRANGLER_SEND_METRICS", "false")
         .env("WRANGLER_WRITE_LOGS", "false")
         .env_remove("NODE_EXTRA_CA_CERTS")

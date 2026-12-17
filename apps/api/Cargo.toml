@@ -10,9 +10,21 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-worker = ["dep:worker"]
+worker = ["dep:worker", "dep:futures-util", "dep:serde", "dep:serde_json", "dep:liveventas-application", "dep:liveventas-domain", "dep:liveventas-persistence"]
+local-development = ["worker"]
 
 [dependencies]
 liveventas-contracts = { path = "../../crates/contracts" }
 uuid = { workspace = true, features = ["v4", "js"] }
 worker = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+base64 = "=0.22.1"
+hmac = "=0.13.0"
+sha2 = "=0.11.3"
+futures-util = { version = "=0.3.34", optional = true, default-features = false, features = ["std", "async-await"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+liveventas-application = { path = "../../crates/application", optional = true }
+liveventas-domain = { path = "../../crates/domain", optional = true }
+liveventas-persistence = { path = "../../crates/persistence", optional = true, features = ["worker"] }

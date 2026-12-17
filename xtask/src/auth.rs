@@ -1,0 +1,213 @@
+//! Configuración y suites BFF exclusivamente locales; credenciales fuera de Git.
+use super::postgres::execute;
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+pub(crate) fn status(root: &Path) -> Result<serde_json::Value, String> {
+    let mut args = Vec::new();
+    let workdir = std::env::var("LIVEVENTAS_TEST_SUPABASE_WORKDIR").ok();
+    if let Some(ref workdir) = workdir {
+        args.extend(["--workdir", workdir.as_str()]);
+    }
+    args.extend(["status", "--output", "json"]);
+    let value = execute(
+        root.join(".tools/bin/supabase")
+            .to_str()
+            .ok_or("Ruta CLI")?,
+        &args,
+        None,
+    )?;
+    serde_json::from_str(&value).map_err(|_| "Status Supabase inválido".into())
+}
+
+pub fn prepare(root: &Path) -> Result<(), String> {
+    super::local_stack::check(root)?;
+    let dir = root.join(".tools/foundation-auth");
+    fs::create_dir_all(&dir).map_err(|_| "Directorio Auth local")?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+        .map_err(|_| "Permisos Auth local")?;
+    let secret_file = dir.join("csrf.secret");
+    if !secret_file.exists() {
+        fs::write(
+            &secret_file,
+            execute("openssl", &["rand", "-hex", "32"], None)?,
+        )
+        .map_err(|_| "Secreto CSRF local")?;
+        fs::set_permissions(&secret_file, fs::Permissions::from_mode(0o600))
+            .map_err(|_| "Permisos secreto local")?;
+    }
+    let secret = fs::read_to_string(secret_file).map_err(|_| "Leer CSRF local")?;
+    let password = fs::read_to_string(root.join(".tools/postgres-tls/runtime.password"))
+        .map_err(|_| "Ejecutar migrate-foundation primero")?;
+    for value in [secret.trim(), password.trim()] {
+        if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Credencial local inválida; no se imprime".into());
+        }
+    }
+    for file in ["ca.crt", "server.crt", "server.key"] {
+        if !root.join(".tools/postgres-tls").join(file).is_file() {
+            return Err("Ejecutar prepare-postgres primero".into());
+        }
+    }
+    let status = status(root)?;
+    let key = status["PUBLISHABLE_KEY"]
+        .as_str()
+        .filter(|v| v.starts_with("sb_publishable_"))
+        .ok_or("Clave publicable local ausente")?;
+    let port = std::env::var("LIVEVENTAS_TEST_DB_PORT").unwrap_or_else(|_| "54322".into());
+    if !["54322", "54332"].contains(&port.as_str()) {
+        return Err("Puerto DB local de prueba inválido".into());
+    }
+    let vars = format!("CSRF_SECRET=\"{}\"\nSUPABASE_PUBLISHABLE_KEY=\"{key}\"\nDATABASE_URL=\"postgresql://liveventas_runtime:{}@127.0.0.1:{port}/postgres?sslmode=require\"\n", secret.trim(), password.trim());
+    let vars_file = dir.join(".dev.vars");
+    // Permisos antes de escribir cualquier credencial.
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&vars_file)
+        .map_err(|_| "Archivo Auth local")?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(|_| "Permisos dev vars")?;
+    use std::io::Write;
+    {
+        let mut file = file;
+        file.write_all(vars.as_bytes())
+            .map_err(|_| "Escritura dev vars")?;
+    }
+    let path = |value: &Path| {
+        serde_json::to_string(value.to_str().ok_or("Ruta no UTF-8")?)
+            .map_err(|_| "Ruta local".to_owned())
+    };
+    let config = include_str!("../../tooling/foundation-auth.template.toml")
+        .replace("@API_PATH@", &path(&root.join("apps/api/build/index.js"))?)
+        .replace("@ASSETS_PATH@", &path(&root.join("apps/web/dist"))?);
+    let config = if port == "54332" {
+        config.replace("http://127.0.0.1:54321", "http://127.0.0.1:54331")
+    } else {
+        config
+    };
+    fs::write(dir.join("wrangler.toml"), config).map_err(|_| "Config Auth local")?;
+    println!("Entorno Auth preparado en .tools/foundation-auth (ignorado, credenciales 600). Sin cambios de trust global.");
+    Ok(())
+}
+
+pub fn build(root: &Path) -> Result<(), String> {
+    super::run("trunk", &["build", "--release"], &root.join("apps/web"))?;
+    super::run(
+        "worker-build",
+        &[
+            "--release",
+            ".",
+            "--locked",
+            "--features",
+            "worker,local-development",
+        ],
+        &root.join("apps/api"),
+    )
+}
+
+pub fn test(root: &Path) -> Result<(), String> {
+    prepare(root)?;
+    build(root)?;
+    let cert = root.join(".tools/postgres-tls/server.crt");
+    let key = root.join(".tools/postgres-tls/server.key");
+    let _worker = super::foundation::start_worker_with_args(
+        root,
+        ".tools/foundation-auth/wrangler.toml",
+        "127.0.0.1:8788",
+        &[(
+            "NODE_EXTRA_CA_CERTS",
+            root.join(".tools/postgres-tls/ca.crt")
+                .to_str()
+                .ok_or("Ruta CA")?
+                .into(),
+        )],
+        &[
+            "--https-cert-path",
+            cert.to_str().ok_or("Ruta cert")?,
+            "--https-key-path",
+            key.to_str().ok_or("Ruta key")?,
+        ],
+    )?;
+    let _driver = start_driver(root)?;
+    let config = status(root)?;
+    let key = config["JWT_SECRET"]
+        .as_str()
+        .ok_or("Secreto JWT local de pruebas ausente")?;
+    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test e2e (solo local)");
+    let result = std::process::Command::new("cargo")
+        .args([
+            "test",
+            "--locked",
+            "-p",
+            "liveventas-foundation-tests",
+            "--test",
+            "auth",
+            "--test",
+            "tenancy",
+            "--test",
+            "e2e",
+            "--",
+            "--nocapture",
+        ])
+        .env("LIVEVENTAS_TEST_JWT_SECRET", key)
+        .current_dir(root)
+        .status()
+        .map_err(|_| "Ejecutar tests Auth")?;
+    if !result.success() {
+        return Err("Falló suite Auth/tenancy/E2E local".into());
+    }
+    super::run(
+        "cargo",
+        &[
+            "test",
+            "--locked",
+            "-p",
+            "liveventas-foundation-tests",
+            "--test",
+            "abuse",
+        ],
+        root,
+    )
+}
+
+struct Driver(std::process::Child);
+impl Drop for Driver {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+fn start_driver(root: &Path) -> Result<Driver, String> {
+    drop(
+        std::net::TcpListener::bind("127.0.0.1:9515")
+            .map_err(|_| "9515 ocupado; no se tocará ese proceso")?,
+    );
+    let binary = std::env::var_os("CHROMEDRIVER")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join(".tools/webdriver/chromedriver-mac-arm64/chromedriver"));
+    let child = std::process::Command::new(binary)
+        .args(["--port=9515", "--allowed-ips=127.0.0.1"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|_| "ChromeDriver compatible requerido")?;
+    let mut driver = Driver(child);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        if driver
+            .0
+            .try_wait()
+            .map_err(|_| "Estado ChromeDriver")?
+            .is_some()
+        {
+            return Err("ChromeDriver terminó".into());
+        }
+        if std::net::TcpStream::connect("127.0.0.1:9515").is_ok() {
+            return Ok(driver);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Timeout ChromeDriver".into())
+}

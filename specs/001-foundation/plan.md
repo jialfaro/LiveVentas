@@ -1,8 +1,9 @@
 # Plan de implementación: 001-foundation
 
-Fecha: 2026-12-16. Estado: **aprobado; T001–T003 verificadas localmente, T004 pendiente**.
+Fecha: 2026-12-16. Estado: **aprobado; T001–T004 verificadas localmente, gate listo para revisión**.
 Spec canónica: [spec.md](spec.md). Backlog conservado: [T001–T004](../../docs/backlog.md).
-Rama local observada: `001-foundation`; sin remotos configurados.
+Rama: `001-foundation`, sincronizada con `origin/001-foundation` en
+`https://github.com/jialfaro/LiveVentas`. Commit y push autorizados por el propietario.
 
 ## Aprobación y alcance autorizado
 
@@ -16,6 +17,13 @@ Las decisiones de detalle que el plan identifica como abiertas siguen abiertas;
 no se cambian cuotas ni ADR por esta aprobación.
 
 ## Resultado de esta sesión
+
+Estado vigente T004: [evidencia local](session-t004.md). Auth real HTTPS, código de
+correo, cookies HttpOnly/CSRF, refresh concurrente, onboarding atómico/idempotente,
+selector y P2 con cuota pasan por API, PostgreSQL y navegador. Otro stack vacío
+superó las mismas suites sin reset del habitual. Dos migraciones inmutables
+verificadas; CI manual ampliada, no ejecutada en GitHub. Gate local listo para
+revisión; no se abrió 002 ni se desplegó. Los estados siguientes son históricos.
 
 Estado vigente T003: [evidencia local](session-t003.md). Conectores nativo/Worker
 separados, TLS verificado, migración privada aplicada con ledger inmutable, RLS
@@ -55,7 +63,10 @@ Entregables: este plan, [investigación](research.md), [tareas](tasks.md), [mode
 
 Únicamente fundamentos 001: workspace Rust, UI Leptos CSR, Worker Rust, health y routing same-origin; spike PostgreSQL; autenticación REST mediante BFF; creación atómica de tienda + OWNER + FREE; selección de tiendas; aislamiento, roles y pruebas. Las historias P1 y P2 se mantienen referenciadas en la spec original, sin generar otra spec.
 
-P2, pendiente de decisión: alta restringida de un SELLER ya registrado, sin correo ni invitaciones externas y con cuota transaccional. FREE admite un miembro, incluido OWNER; por tanto no admite otro SELLER. Fixtures con capacidad mayor solo en BD local sintética. Posponer este flujo supondría un recorte explícito de P2, no una aceptación completa de 001.
+P2 aprobado por el propietario al continuar T004: alta restringida por UUID de un
+SELLER ya registrado, sin correo ni invitaciones externas y con cuota transaccional.
+FREE admite un miembro, incluido OWNER; por tanto no admite otro SELLER. Fixtures
+con capacidad mayor solo en BD local sintética. No permite cambiar planes o roles.
 
 No incluye catálogo, stock, ventas, reservas, cobros, dashboard, panel `/admin` ni CLI de operador. Se preservan sus límites arquitectónicos; no se crean implementaciones vacías de fases futuras. Stock y reservas requerirán tests primero al abrir sus verticales, después de sus gates.
 
