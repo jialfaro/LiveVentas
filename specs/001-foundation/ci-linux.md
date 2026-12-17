@@ -56,3 +56,27 @@ El cambio queda pendiente de una nueva ejecución Linux antes de cerrar gate 001
 
 Archivos: supabase/config.jsonc, workflow CI, xtask/src/{local_stack,clean,main}.rs
 y guías de arranque. Migraciones 1/2 conservan los hashes de session-t004.md.
+
+## Nueva ejecución sobre la corrección
+
+Corrección subida a main y 001-foundation en
+[64eb8ce](https://github.com/jialfaro/LiveVentas/commit/64eb8cef86abc6d376f93fba0d6d4e043fda0b92).
+Se inició un único workflow manual nuevo, respetando la autorización de CI gratuito:
+[49981716978](https://github.com/jialfaro/LiveVentas/actions/runs/49981716978).
+
+GitHub volvió a rechazar el arranque de native, wasm y postgres-local por bloqueo
+de facturación de la cuenta. Los tres terminaron en 3 segundos sin ejecutar pasos;
+sus anotaciones indican que el job no pudo iniciarse. Esta ejecución **no prueba
+la corrección en Linux**, ni invalida los resultados locales o los jobs verdes del
+intento anterior. No se modificaron planes, tarjetas, presupuestos ni proveedores.
+
+| Run/commit | Native | Wasm | PostgreSQL |
+|---|---|---|---|
+| 49977716577 intento 3 / 2ae462a | success | success | fallo técnico en start; suites DB no ejecutadas |
+| 49981716978 / 64eb8ce | bloqueado antes de pasos | bloqueado antes de pasos | bloqueado antes de pasos |
+
+Gate 001 permanece abierto y 002 sin iniciar. Cuando GitHub permita nuevos jobs,
+reanudar **49981716978** o ejecutar workflow_dispatch en main actualizado; no
+repetir el commit 2ae462a, que conserva el arranque anterior. Revisar primero
+start-local-stack y después todas las suites DB/HTTPS/E2E. No se reintenta mientras
+persista el bloqueo administrativo ni se propone contratar infraestructura.

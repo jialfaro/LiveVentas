@@ -157,7 +157,9 @@ Revisión local aprobada; no se abrió 002. El propietario autorizó integrar ma
 CI gratuito. El primer run fue bloqueado por facturación de la cuenta antes de
 ejecutar pasos: [revisión y run](gate-review.md). El intento 3 ya ejecutó jobs:
 native pasó y falló el primer arranque Supabase. La corrección del ejecutor único
-Rust pasa localmente; [CI Linux](ci-linux.md) pendiente de revalidación completa.
+Rust pasa localmente; wasm también pasó en el intento anterior. El nuevo run de
+64eb8ce fue bloqueado por cuenta GitHub antes de pasos: [CI Linux](ci-linux.md)
+pendiente de validación de PostgreSQL corregido. No reintentar el commit anterior.
 Hyperdrive/pool/caché/TLS remoto se prueban antes del piloto con autorización
 cloud separada; no se infieren del local. No se modificó billing ni hubo deploy.
 

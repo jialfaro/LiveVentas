@@ -5,8 +5,10 @@ Rust Full Stack y desarrollo local. Esta revisión no autoriza piloto ni desplie
 
 **Estado: revisión local aprobada; gate pendiente de CI Linux completa.**
 Main contiene la entrega con autorización explícita. El intento 3 sí ejecuta jobs:
-native pasó y postgres-local detectó un fallo de primer arranque. La reproducción
-y corrección están en [ci-linux.md](ci-linux.md); requieren nueva validación remota.
+native y wasm pasaron, y postgres-local detectó un fallo de primer arranque. La
+corrección 64eb8ce pasa la prueba limpia local, pero GitHub bloqueó el nuevo run
+49981716978 antes de ejecutar pasos. [Evidencia Linux](ci-linux.md): queda pendiente
+validar PostgreSQL en el commit corregido. No se reintenta el commit anterior.
 Los apartados siguientes conservan el registro de la integración y bloqueo inicial.
 No se inició 002 ni se modificó la facturación.
 

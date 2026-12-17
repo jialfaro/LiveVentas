@@ -6,7 +6,10 @@
 postgres-local falla en start. Se reprodujo la autoaplicación de migraciones con
 un checkout completo y se corrigió sin modificar SQL aplicado. Test limpio real,
 Auth/API/E2E y diagnósticos sin secretos pasan localmente. Pendiente nuevo run
-Linux; gate abierto, 002 sin iniciar. Los estados siguientes son históricos.
+Linux; gate abierto, 002 sin iniciar. La corrección 64eb8ce se subió y GitHub
+bloqueó el nuevo run 49981716978 antes de ejecutar pasos. Native y wasm del intento
+anterior sí pasaron. Reanudar el run nuevo, no el commit anterior. Lo siguiente
+conserva el registro histórico de la entrega.
 
 ## Revisión vigente del gate
 
