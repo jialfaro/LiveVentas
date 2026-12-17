@@ -1,4 +1,5 @@
 //! Adaptador PostgreSQL. El llamador valida Auth antes de fijar identidad.
+pub mod catalog;
 pub mod tenancy;
 pub use tokio_postgres::{config::Host as PgHost, Config as PgConfig};
 #[cfg(all(feature = "native", target_arch = "wasm32"))]
@@ -12,7 +13,13 @@ pub async fn begin_identity(
     client: &mut Client,
     verified_user: Uuid,
 ) -> Result<Transaction<'_>, tokio_postgres::Error> {
-    let tx = client.transaction().await?;
+    // Los conteos tras locks deben ver los commits anteriores, aun si cambia
+    // el aislamiento predeterminado del servidor o de una conexión reutilizada.
+    let tx = client
+        .build_transaction()
+        .isolation_level(tokio_postgres::IsolationLevel::ReadCommitted)
+        .start()
+        .await?;
     let identity = verified_user.to_string();
     tx.query_typed(
         "SELECT set_config('liveventas.user_id',$1,true)",

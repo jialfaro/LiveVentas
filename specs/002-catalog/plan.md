@@ -2,6 +2,9 @@
 
 **Rama**: `002-catalog` · **Fecha**: 2026-12-17 · **Spec**: [spec.md](spec.md)
 
+Estado: núcleo y persistencia T005 verificados localmente; faltan API (T005-G/K)
+y UI/clientes T006. [Evidencia de persistencia](session-t005-persistence.md).
+
 Generado con el flujo `speckit.plan` de Spec Kit 1.2.2.dev0 (integración generic),
 plantilla inicializada con `setup-plan.sh --json`. No se reinstala Spec Kit.
 

@@ -116,6 +116,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
     for migration in [
         "202612160001_foundation.sql",
         "202612160002_tenancy_capacity.sql",
+        "202612170001_catalog.sql",
     ] {
         fs::copy(
             root.join("supabase/migrations").join(migration),
@@ -221,6 +222,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
     for (version, name) in [
         ("202612160001", "202612160001_foundation.sql"),
         ("202612160002", "202612160002_tenancy_capacity.sql"),
+        ("202612170001", "202612170001_catalog.sql"),
     ] {
         let ddl = fs::read_to_string(root.join("supabase/migrations").join(name))
             .map_err(|_| "Leer migración")?;
@@ -257,6 +259,8 @@ pub fn verify(root: &Path) -> Result<(), String> {
             "rls",
             "--test",
             "onboarding",
+            "--test",
+            "catalog",
         ],
     )?;
     let result = stack.cargo(root, &["xtask", "test-auth"]);
@@ -265,6 +269,6 @@ pub fn verify(root: &Path) -> Result<(), String> {
     result?;
     restore?;
     stack.stop()?;
-    println!("Arranque DB/Auth vacío + ambas migraciones + RLS/onboarding + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido, volúmenes conservados; stack habitual intacto.");
+    println!("Arranque DB/Auth vacío + tres migraciones + RLS/onboarding/catalog + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido, volúmenes conservados; stack habitual intacto.");
     Ok(())
 }

@@ -1,6 +1,6 @@
 # Validación local — 002
 
-Estado inicial: diseño y dominio; DB/API/UI de 002 aún pendientes. No utilizar los
+Estado: dominio y persistencia implementados; API/UI de 002 aún pendientes. No utilizar los
 endpoints previstos como si existieran. Esta guía distingue comandos ejecutables
 hoy de escenarios que las tareas posteriores deben habilitar.
 
@@ -19,7 +19,7 @@ export WRANGLER_WRITE_LOGS=false
 No instalar otras versiones, activar cloud ni introducir secretos. Setup de Auth,
 Supabase y TLS existente en [001 quickstart](../001-foundation/quickstart.md).
 
-## Núcleo ejecutable al cerrar esta entrega
+## Núcleo de dominio
 
 ```bash
 cargo test --locked -p liveventas-domain
@@ -33,7 +33,10 @@ Esperado: los tests de catálogo y balance/ajuste pasan junto con los de tenancy
 sin red, Docker ni recursos de pago. Evidencia exacta en `session-t005-domain.md`.
 Esto no valida RLS, cuota concurrente ni persistencia de 002.
 
-## Escenarios pendientes antes del gate 002
+## Escenarios del gate 002
+
+Alta, cuota, ajuste, RLS e idempotencia ya tienen evidencia por adaptador SQL real.
+Falta comprobarlos a través del API/UI de 002, además de implementar clientes.
 
 1. Aplicar migración nueva mediante ejecutor Rust/ledger y repetir desde stack
    vacío con SQL presente desde antes de start. No resetear ni borrar volúmenes
@@ -58,7 +61,7 @@ Esto no valida RLS, cuota concurrente ni persistencia de 002.
    desactivación/reactivación y cliente/reutilización; teclado y estados. E2E Rust,
    componentes Wasm, errores runtime y endpoints/API sin fallback HTML.
 
-Comandos DB/API/UI concretos se registrarán en la evidencia cuando se implementen
+Comandos API/UI concretos se registrarán en la evidencia cuando se implementen
 los harness de 002. No se inventan subcomandos xtask ni resultados por anticipado.
 Mantener las suites 001 operativas; ejecutarlas al modificar código que compartan.
 
@@ -68,3 +71,24 @@ No lanzar Actions mientras persista el bloqueo comunicado por el propietario.
 Cuando confirme desbloqueo, validar corrección de arranque 001 y nuevos checks
 sobre la rama/commit apropiados, usando solo runners estándar ya autorizados.
 Resultados locales no se presentan como CI Linux aprobada. Sin deploy automático.
+
+## Persistencia disponible — avance T005
+
+El adaptador Rust y la nueva migración ya se probaron; las rutas HTTP y UI de
+002 siguen pendientes. Con Supabase/TLS preparados según 001:
+
+```bash
+cargo xtask check-local-stack
+cargo xtask migrate-foundation
+cargo test --locked -p liveventas-persistence --features native,test-support --test rls --test onboarding --test catalog
+cargo xtask test-data-api
+cargo xtask verify-clean-foundation
+```
+
+`migrate-foundation` conserva su nombre y ahora registra las tres migraciones:
+001, capacidad y catálogo. Una segunda ejecución verifica hashes sin repetir DDL.
+`verify-clean-foundation` copia las tres antes de start, aplica con Rust sobre
+otro stack vacío, ejecuta también catálogo y la regresión 001, restaura la config
+habitual y detiene el temporal conservando volúmenes. Requiere Docker y puertos
+locales libres; no realiza reset ni deploy. Usar solo datos sintéticos. Evidencia
+en [session-t005-persistence.md](session-t005-persistence.md).

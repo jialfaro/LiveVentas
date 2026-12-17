@@ -16,8 +16,8 @@ incompletas** hasta sus pruebas reales de persistencia/API/UI.
 
 No bloquea tests/tipos puros de dominio; bloquea adaptadores y entrega de historias.
 
-- [ ] T005-B Escribir pruebas PostgreSQL reales en crates/persistence/tests/catalog.rs: sin contexto/inactivo/A contra B, FK compuestas, grants por columna, FORCE RLS, ledger inmutable y conexión reutilizada; extender test Data API en xtask/src/postgres.rs para todas las tablas nuevas.
-- [ ] T005-C Crear supabase/migrations/202612170001_catalog.sql según specs/002-catalog/data-model.md (BIGINT >=0, reserved <= on_hand, SKU único tenant incluso inactivo, canal/alias único, actor y FK tenant); extender ledger Rust en xtask/src/postgres.rs y copia de migraciones en xtask/src/clean.rs sin cambiar migraciones 1/2. Comprobar aplicación y replay sin reset.
+- [x] T005-B Escribir pruebas PostgreSQL reales en crates/persistence/tests/catalog.rs: sin contexto/inactivo/A contra B, FK compuestas, grants por columna, FORCE RLS, ledger inmutable y conexión reutilizada; extender test Data API en xtask/src/postgres.rs para todas las tablas nuevas.
+- [x] T005-C Crear supabase/migrations/202612170001_catalog.sql según specs/002-catalog/data-model.md (BIGINT >=0, reserved <= on_hand, SKU único tenant incluso inactivo, canal/alias único, actor y FK tenant); extender ledger Rust en xtask/src/postgres.rs y copia de migraciones en xtask/src/clean.rs sin cambiar migraciones 1/2. Comprobar aplicación y replay sin reset.
 
 ## Fase 3 — US1 / P1: catálogo (T005 + UI T006)
 
@@ -25,8 +25,8 @@ Prueba independiente: OWNER crea producto/variantes y busca por SKU/nombre;
 SELLER consulta, SKU único por tienda y carrera por cupo permite un solo ganador.
 
 - [x] T005-D [US1] Escribir primero crates/domain/tests/catalog.rs: SKU trim+ASCII mayúsculas 1–64 bytes A–Z/0–9/._-, precio i64 >=0, producto trim 1–120 y talla/color trim 1–40 caracteres sin controles; implementar tipos privados validados en crates/domain/src/catalog.rs sin deps nuevas.
-- [ ] T005-E [US1] Añadir pruebas de concurrencia/rollback a crates/persistence/tests/catalog.rs para producto+variante+inventario 0/0, SKU duplicado A/válido B, FREE 20 activas, baja libera cupo, carrera por último cupo y reactivación; probar idempotencia payload igual/distinto y reintento tras revocar membresía.
-- [ ] T005-F [US1] Implementar puertos en crates/application/src/catalog.rs y adaptador en crates/persistence/src/catalog.rs: OWNER activo, advisory lock de capacidad por tenant antes del conteo y lectura de plan, snapshots idempotentes, auditoría atómica, desactivar/reactivar sin DELETE; sin UPDATE de planes.
+- [x] T005-E [US1] Añadir pruebas de concurrencia/rollback a crates/persistence/tests/catalog.rs para producto+variante+inventario 0/0, SKU duplicado A/válido B, FREE 20 activas, baja libera cupo, carrera por último cupo y reactivación; probar idempotencia payload igual/distinto y reintento tras revocar membresía.
+- [x] T005-F [US1] Implementar puertos en crates/application/src/catalog.rs y adaptador en crates/persistence/src/catalog.rs: OWNER activo, advisory lock de capacidad por tenant antes del conteo y lectura de plan, snapshots idempotentes, auditoría atómica, desactivar/reactivar sin DELETE; sin UPDATE de planes.
 - [ ] T005-G [US1] Extender crates/contracts/src/catalog.rs, contracts/openapi.json y tests/foundation/tests/catalog.rs con contratos estrictos de productos/variantes, normalización, q <=120 caracteres, límite 20/1–50, cursor UUID y errores; añadir handler autenticado/CSRF en apps/api/src/catalog.rs y dispatcher, manteniendo 404 invisible/403 rol/409 cuota o duplicado.
 - [ ] T006-A [US1] Crear apps/web/src/catalog.rs y rutas en apps/web/src/lib.rs: catálogo/búsqueda, precio PEN entero, físico/reservado/disponible y cuota, alta OWNER y desactivar/reactivar; SELLER solo consulta, sin UI de fotos.
 
@@ -36,8 +36,8 @@ Prueba independiente: ajuste físico con motivo produce un movimiento; no puede
 reducir por debajo de reserved ni duplicarse al reintentar. Solo OWNER.
 
 - [x] T005-H [US2] Escribir primero crates/domain/tests/inventory.rs para balance on_hand >= reserved >=0, ajuste positivo/negativo, delta cero, límite exacto reservado y overflow i64; implementar crates/domain/src/inventory.rs con campos privados, checked_add y resultado inmutable. No añadir operaciones de reservas.
-- [ ] T005-I [US2] Extender crates/persistence/tests/catalog.rs: fixture 5/3 rechaza -3 sin efectos y acepta -2; dos retiros de última unidad, rollback tras UPDATE, idempotencia con snapshot original y SELLER denegado. Test-support no accesible desde API.
-- [ ] T005-J [US2] Implementar ajuste en crates/application/src/catalog.rs y crates/persistence/src/catalog.rs: OWNER vigente, inventario FOR UPDATE, variante activa, motivo trim 1–200 sin controles, delta !=0, cálculo Rust y commit conjunto inventario/movimiento/auditoría/clave.
+- [x] T005-I [US2] Extender crates/persistence/tests/catalog.rs: fixture 5/3 rechaza -3 sin efectos y acepta -2; dos retiros de última unidad, rollback tras UPDATE, idempotencia con snapshot original y SELLER denegado. Test-support no accesible desde API.
+- [x] T005-J [US2] Implementar ajuste en crates/application/src/catalog.rs y crates/persistence/src/catalog.rs: OWNER vigente, inventario FOR UPDATE, variante activa, motivo trim 1–200 sin controles, delta !=0, cálculo Rust y commit conjunto inventario/movimiento/auditoría/clave.
 - [ ] T005-K [US2] Extender crates/contracts/src/catalog.rs, contracts/openapi.json, apps/api/src/catalog.rs y tests/foundation/tests/catalog.rs para POST adjustments y GET movements; overflow/insuficiente 409, delta cero 422, CSRF/rol y cross-tenant negativos.
 - [ ] T006-B [US2] Añadir formulario de motivo/ajuste y movimientos en apps/web/src/catalog.rs: reintento misma intención conserva UUID, éxito refresca disponible, conflicto no pierde formulario; no autorización basada solo en ocultar controles.
 

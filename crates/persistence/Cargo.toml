@@ -38,3 +38,7 @@ required-features = ["native"]
 [[test]]
 name = "onboarding"
 required-features = ["native", "test-support"]
+
+[[test]]
+name = "catalog"
+required-features = ["native", "test-support"]

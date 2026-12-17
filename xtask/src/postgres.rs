@@ -384,27 +384,29 @@ pub fn migrate(root: &Path) -> Result<(), String> {
     let fixtures = fs::read_to_string(root.join("spikes/001-postgres/fixtures.sql"))
         .map_err(|_| "No se pudo leer fixtures")?;
     sql(&format!("BEGIN;\n{fixtures}\nCOMMIT;\n"))?;
-    let path = root.join("supabase/migrations/202612160002_tenancy_capacity.sql");
-    let digest = execute(
-        "openssl",
-        &["dgst", "-sha256", path.to_str().ok_or("Ruta migración 2")?],
-        None,
-    )?;
-    let digest = digest.split_whitespace().last().ok_or("Hash migración 2")?;
-    if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Hash migración 2 inválido".into());
+    for (version, name) in [
+        ("202612160002", "202612160002_tenancy_capacity.sql"),
+        ("202612170001", "202612170001_catalog.sql"),
+    ] {
+        let path = root.join("supabase/migrations").join(name);
+        let ddl = fs::read_to_string(&path).map_err(|_| "Leer migración catálogo")?;
+        use sha2::{Digest, Sha256};
+        let digest: String = Sha256::digest(ddl.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let existing = sql(&format!(
+            "SELECT sha256 FROM liveventas_private.migration_log WHERE version='{version}';\n"
+        ))?;
+        if existing.trim().is_empty() {
+            sql(&format!("BEGIN;\n{ddl}\nINSERT INTO liveventas_private.migration_log VALUES('{version}','{digest}');\nCOMMIT;\n"))?;
+        } else if existing.trim() != digest {
+            return Err(format!(
+                "Migración {version} aplicada difiere; no se sobrescribe"
+            ));
+        }
     }
-    let existing =
-        sql("SELECT sha256 FROM liveventas_private.migration_log WHERE version='202612160002';\n")?;
-    if existing.trim().is_empty() {
-        let ddl = fs::read_to_string(path).map_err(|_| "Leer migración 2")?;
-        sql(&format!("BEGIN;\n{ddl}\nINSERT INTO liveventas_private.migration_log VALUES('202612160002','{digest}');\nCOMMIT;\n"))?;
-    } else if existing.trim() != digest {
-        return Err("Migración 202612160002 aplicada difiere; no se sobrescribe".into());
-    }
-    println!(
-        "Migraciones 202612160001/202612160002 verificadas por SHA256; fixtures sintéticas locales preparadas."
-    );
+    println!("Migraciones foundation/tenancy/catalog verificadas por SHA256; fixtures sintéticas locales preparadas.");
     Ok(())
 }
 
@@ -549,6 +551,30 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ),
             ("/rest/v1/member_capacity?select=tenant_id", "public", 404),
             ("/rest/v1/membership_requests?select=key", "public", 404),
+            ("/rest/v1/products?select=id", "liveventas_private", 406),
+            ("/rest/v1/variants?select=id", "liveventas_private", 406),
+            (
+                "/rest/v1/inventory?select=variant_id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/stock_movements?select=id",
+                "liveventas_private",
+                406,
+            ),
+            ("/rest/v1/customers?select=id", "liveventas_private", 406),
+            (
+                "/rest/v1/catalog_requests?select=key",
+                "liveventas_private",
+                406,
+            ),
+            ("/rest/v1/products?select=id", "public", 404),
+            ("/rest/v1/variants?select=id", "public", 404),
+            ("/rest/v1/inventory?select=variant_id", "public", 404),
+            ("/rest/v1/stock_movements?select=id", "public", 404),
+            ("/rest/v1/customers?select=id", "public", 404),
+            ("/rest/v1/catalog_requests?select=key", "public", 404),
         ] {
             // Headers por stdin: tokens y claves no aparecen en argv ni logs.
             let input=format!("url = \"http://127.0.0.1:54321{path}\"\nheader = \"apikey: {key}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"Accept-Profile: {profile}\"\n");
@@ -623,7 +649,7 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    println!("OK Data API: JWT A/B válidos en Auth; ocho tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
+    println!("OK Data API: JWT A/B válidos en Auth; catorce tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
     println!("No se ejecutó login/BFF ni se almacenaron/imprimieron tokens o claves.");
     Ok(())
 }

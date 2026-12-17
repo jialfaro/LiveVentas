@@ -1,6 +1,7 @@
 # Modelo de datos y transacciones — 002
 
-Diseño, todavía no migración aplicada. Nueva migración prevista:
+Persistencia implementada y verificada localmente el 2026-12-17;
+API/UI aún pendientes. Migración aplicada y registrada por hash:
 `supabase/migrations/202612170001_catalog.sql`. No editar ni borrar
 202612160001_foundation.sql ni 202612160002_tenancy_capacity.sql.
 Todas las tablas siguientes viven en liveventas_private, fuera de Data API.
@@ -54,7 +55,7 @@ la API es el único escritor operativo. No simular reglas multi-fila con PL/pgSQ
 ## Transacciones Rust
 
 Orden global: identidad → lock de idempotencia → comprobación de membresía/rol →
-replay o advisory lock de capacidad (si cuota) → inventario (si aplica) → escritura de
+replay o advisory lock de capacidad (si cuota) → variante → inventario (si aplica) → escritura de
 resultado/movimiento/auditoría/registro idempotente → COMMIT. Al requerir varios
 inventarios en fases posteriores se bloquean por UUID ascendente. Usar timeouts
 existentes de sentencia/lock y mapear errores sin contenido DB.
@@ -75,6 +76,9 @@ Todos los escritores de capacidad deben compartir el mutex; no cambiar plan en 0
 ### Ajuste
 
 Revalidar OWNER activo; inventory SELECT FOR UPDATE por tenant y variant.
+Antes se toma FOR SHARE sobre la variante para serializar una desactivación
+con el ajuste. Cada transacción fija READ COMMITTED explícitamente: el conteo
+posterior al advisory lock ve los commits previos aunque cambie el default DB.
 Solo variante activa; inactiva retorna 409. Validar motivo/delta !=0 en Rust.
 Construir balance desde fila; checked_add de delta, comparar con reserved antes
 de UPDATE on_hand. Insertar un movimiento con snapshot de resultado, auditoría y
