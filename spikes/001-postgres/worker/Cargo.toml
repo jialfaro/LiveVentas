@@ -1,0 +1,16 @@
+[package]
+name = "liveventas-postgres-probe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+worker.workspace = true
+tokio-postgres.workspace = true
+serde_json.workspace = true
+liveventas-persistence = { path = "../../../crates/persistence", features = ["local-probe"] }
+liveventas-postgres-checks = { path = "../checks" }

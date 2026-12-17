@@ -1,0 +1,52 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Solo desarrollo local 001; no vincular a un proyecto cloud.
+  "project_id": "liveventas-foundation-local",
+  "api": {
+    "enabled": true,
+    "port": 54321,
+    // liveventas_private nunca se añade a Data API.
+    "schemas": ["public"],
+    "extra_search_path": ["public", "extensions"],
+    "auto_expose_new_tables": false,
+    "max_rows": 100,
+    // HTTPS y cookies Secure se probarán en T004; HTTP no acredita TLS.
+    "tls": { "enabled": false }
+  },
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "health_timeout": "2m",
+    // No equivale al pool remoto Hyperdrive; se evaluará en T003.
+    "pooler": { "enabled": false },
+    "migrations": { "enabled": true, "schema_paths": [] },
+    "seed": { "enabled": false, "sql_paths": [] }
+  },
+  "auth": {
+    "enabled": true,
+    "site_url": "http://127.0.0.1:8787",
+    "additional_redirect_urls": ["https://127.0.0.1:8787"],
+    "jwt_expiry": 3600,
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "minimum_password_length": 12,
+    "email": {
+      "enabled": true,
+      "double_confirm_changes": true,
+      "enable_confirmations": true,
+      "secure_password_change": true
+    },
+    "sms": { "enabled": false }
+  },
+  // Bandeja local de pruebas; no se configura SMTP externo.
+  "local_smtp": { "enabled": true, "port": 54324 },
+  // Sin herramientas IA, funciones Deno ni servicios opcionales de negocio.
+  "studio": { "enabled": false },
+  "realtime": { "enabled": false },
+  "storage": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}

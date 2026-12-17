@@ -1,0 +1,17 @@
+[package]
+name = "liveventas-spike-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["worker"]
+worker = ["dep:worker", "dep:tokio-postgres"]
+
+[dependencies]
+worker = { workspace = true, optional = true }
+tokio-postgres = { workspace = true, optional = true }

@@ -1,0 +1,3 @@
+# ADR-003 — Reserva y adelantos sin pasarela
+Estado: propuesta. Reserva retiene stock; pago de cliente es asiento manual confirmado por tienda. Montos enteros. Una transacción PostgreSQL orquestada en Rust con SQL parametrizado y locks para retener/liberar stock, estado, contadores y auditoría. Vencido sin pagos libera; con abono requiere revisión, mantener stock hasta devolución externa y decisión OWNER, o completar el saldo y confirmar. No asumir retención unilateral ni reembolso bancario automático.
+Alternativas: checkout/pasarela ahora (mayor complejidad y costos), liberar siempre al vencer (riesgo de cliente con adelanto), stock optimista solo frontend (sobreventa). Se rechazan para piloto. Política comercial a validar con primer negocio.

@@ -1,0 +1,14 @@
+.git
+.tools
+target
+**/dist
+**/build
+**/node_modules
+**/.wrangler
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+**/*.key
+**/*.pem
+test-results

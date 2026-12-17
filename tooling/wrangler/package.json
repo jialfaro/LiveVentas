@@ -1,0 +1,11 @@
+{
+  "name": "liveventas-official-wrangler-tooling",
+  "private": true,
+  "description": "Solo CLI oficial; no contiene código aplicativo ni dependencias frontend.",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.174.0"
+  }
+}

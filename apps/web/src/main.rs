@@ -1,0 +1,19 @@
+use leptos::prelude::*;
+use leptos_router::{
+    components::{Route, Router, Routes},
+    path,
+};
+use liveventas_web::Foundation;
+
+fn main() {
+    leptos::mount::mount_to_body(|| {
+        view! {
+            <Router>
+                <Routes fallback=|| view! { <main><h1>"Página no encontrada"</h1><a href="/">"Volver al inicio"</a></main> }>
+                    <Route path=path!("/") view=Foundation />
+                    <Route path=path!("/fundamentos") view=Foundation />
+                </Routes>
+            </Router>
+        }
+    });
+}

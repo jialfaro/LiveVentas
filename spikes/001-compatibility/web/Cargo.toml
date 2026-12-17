@@ -1,0 +1,19 @@
+[package]
+name = "liveventas-spike-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["browser"]
+browser = ["dep:leptos", "dep:leptos_router"]
+
+[dependencies]
+leptos = { workspace = true, optional = true }
+leptos_router = { workspace = true, optional = true }
+
+[[bin]]
+name = "liveventas-spike-web"
+path = "src/main.rs"
+required-features = ["browser"]

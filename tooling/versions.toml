@@ -1,0 +1,21 @@
+# Pines del entorno local. Rust/Trunk/worker-build/Wrangler verificados.
+# Supabase 3.6.0 confirmado en Terminal; configuración local validada por su CLI.
+# Compilar los PoC no demuestra compatibilidad DB/Auth/RLS en ejecución.
+[rust]
+toolchain = "1.100.1"
+target = "wasm32-unknown-unknown"
+
+[tools]
+trunk = "0.22.2"
+worker-build = "0.9.0"
+wrangler = "4.174.0"
+supabase = "3.6.0"
+node-minimum-for-wrangler = "22.19.0"
+cargo-audit = "0.23.0"
+wasm-bindgen-cli = "0.2.130"
+wasm-bindgen-test = "0.3.80"
+chrome-for-testing = "159.0.8154.107"
+
+[supabase-macos-arm64]
+asset = "supabase_3.6.0_darwin_arm64.tar.gz"
+sha256 = "419ca2ac42fdac3eef5a3474a4c6d0c1786e6d533c2f60604ed68b3e9b9df9fc"

@@ -1,0 +1,57 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "LiveVentas — Foundation",
+    "version": "0.0.0",
+    "description": "Contrato incremental de endpoints implementados. Auth y tenancy aún no disponibles. Rutas API desconocidas devuelven 404 JSON; métodos distintos de GET sobre health devuelven 405 JSON."
+  },
+  "servers": [{ "url": "/v1" }],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Disponibilidad del Worker, sin dependencia de DB/Auth ni secretos.",
+            "headers": {
+              "X-Request-Id": { "schema": { "type": "string", "format": "uuid" } },
+              "Cache-Control": { "schema": { "type": "string", "enum": ["no-store"] } }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/HealthResponse" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HealthResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": { "status": { "type": "string", "enum": ["ok"] } }
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "request_id"],
+        "properties": {
+          "code": { "type": "string", "enum": ["NOT_FOUND", "METHOD_NOT_ALLOWED"] },
+          "message": { "type": "string" },
+          "request_id": { "type": "string", "format": "uuid" }
+        }
+      }
+    },
+    "responses": {
+      "ApiNotFound": {
+        "description": "404: ruta API inexistente, sin fallback HTML.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      },
+      "ApiMethodNotAllowed": {
+        "description": "405: método no permitido; health solo admite GET.",
+        "headers": { "Allow": { "schema": { "type": "string", "enum": ["GET"] } } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+      }
+    }
+  }
+}

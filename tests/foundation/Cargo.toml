@@ -1,0 +1,13 @@
+[package]
+name = "liveventas-foundation-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+liveventas-contracts = { path = "../../crates/contracts" }
+serde_json.workspace = true
+uuid.workspace = true
+openapiv3 = "=2.2.0"
+url = "=2.5.9"

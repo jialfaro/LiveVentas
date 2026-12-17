@@ -1,0 +1,23 @@
+[package]
+name = "liveventas-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+browser = ["dep:leptos", "dep:leptos_router"]
+
+[dependencies]
+leptos = { workspace = true, optional = true }
+leptos_router = { workspace = true, optional = true }
+
+[dev-dependencies]
+wasm-bindgen-test = "=0.3.80"
+web-sys = { version = "=0.3.107", features = ["Window", "Document", "HtmlElement", "Element", "Node"] }
+
+[[bin]]
+name = "liveventas-web"
+path = "src/main.rs"
+required-features = ["browser"]
