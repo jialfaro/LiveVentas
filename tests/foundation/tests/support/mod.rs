@@ -127,6 +127,12 @@ fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
         } else {
             serde_json::from_value::<live::LiveResponse>(reply.body.clone()).is_ok()
         }
+    } else if path.split('/').nth(4) == Some("orders") {
+        if method == "GET" && path.ends_with("/orders") {
+            serde_json::from_value::<sales::OrderList>(reply.body.clone()).is_ok()
+        } else {
+            serde_json::from_value::<sales::SaleResponse>(reply.body.clone()).is_ok()
+        }
     } else if path.ends_with("/variants") && method == "GET" {
         serde_json::from_value::<catalog::VariantList>(reply.body.clone()).is_ok()
     } else if matches!(path.split('/').nth(4), Some("products" | "variants")) {

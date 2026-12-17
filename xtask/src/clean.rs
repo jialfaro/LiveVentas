@@ -257,6 +257,8 @@ pub fn verify(root: &Path) -> Result<(), String> {
             "catalog",
             "--test",
             "live",
+            "--test",
+            "sales",
         ],
     )?;
     let result = stack.cargo(root, &["xtask", "test-auth"]);
@@ -265,6 +267,6 @@ pub fn verify(root: &Path) -> Result<(), String> {
     result?;
     restore?;
     stack.stop()?;
-    println!("Arranque DB/Auth vacío + migraciones + RLS/onboarding/catalog/live + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido y volúmenes conservados.");
+    println!("Arranque DB/Auth vacío + migraciones + RLS/onboarding/catalog/live/sales + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido y volúmenes conservados.");
     Ok(())
 }

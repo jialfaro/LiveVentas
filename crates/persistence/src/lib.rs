@@ -1,6 +1,7 @@
 //! Adaptador PostgreSQL. El llamador valida Auth antes de fijar identidad.
 pub mod catalog;
 pub mod live;
+pub mod sales;
 pub mod tenancy;
 mod transaction;
 pub use tokio_postgres::{config::Host as PgHost, Client as PgClient, Config as PgConfig};

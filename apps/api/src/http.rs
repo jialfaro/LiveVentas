@@ -88,6 +88,7 @@ pub async fn fetch(mut req: Request, env: Env, ctx: Context) -> worker::Result<R
                 Some("live-sessions") => {
                     super::live::handle(&mut req, &env, &ctx, request_id).await
                 }
+                Some("orders") => super::sales::handle(&mut req, &env, &ctx, request_id).await,
                 _ => super::tenants::handle(&mut req, &env, &ctx, request_id).await,
             }
         } else {

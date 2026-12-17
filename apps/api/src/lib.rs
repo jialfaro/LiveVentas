@@ -23,6 +23,12 @@ fn allowed_methods(path: &str) -> Option<&'static str> {
                 ["", "v1", "tenants", id, "variants"] if !id.is_empty() => "GET",
                 ["", "v1", "tenants", id, "customers"] if !id.is_empty() => "GET, POST",
                 ["", "v1", "tenants", id, "live-sessions"] if !id.is_empty() => "GET, POST",
+                ["", "v1", "tenants", id, "orders"] if !id.is_empty() => "GET, POST",
+                ["", "v1", "tenants", id, "orders", order]
+                    if !id.is_empty() && !order.is_empty() =>
+                {
+                    "GET"
+                }
                 ["", "v1", "tenants", id, "live-sessions", session, "close"]
                     if !id.is_empty() && !session.is_empty() =>
                 {
@@ -68,6 +74,8 @@ mod catalog;
 mod http;
 #[cfg(all(feature = "worker", target_arch = "wasm32"))]
 mod live;
+#[cfg(all(feature = "worker", target_arch = "wasm32"))]
+mod sales;
 #[cfg(all(feature = "worker", target_arch = "wasm32"))]
 mod tenants;
 

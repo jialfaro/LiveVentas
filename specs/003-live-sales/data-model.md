@@ -25,18 +25,25 @@ y solo se consultan por su autor activo. FK compuestas para actor/sesión.
 Cada escritura Rust toma lock idempotente, valida miembro y confirma sesión,
 replay y auditoría juntos. El cierre toma lock de fila y fija la fecha en DB.
 
-## Checkout previsto
+## Checkout
 
 Orden de locks: clave idempotente → sesión (si existe) → contador mensual de
 tienda → lock de capacidad de catálogo → filas de inventario por UUID ascendente.
 El carrito ordenado y validado puede reusarse para adquirir locks y calcular
-hash. Construir el pedido completo antes de persistir sus efectos. El SQL
-parametrizado de inventario debe confirmar exactamente una fila por línea y
-proteger `0 <= reserved <= on_hand`. La nueva policy de venta tendrá contexto
-local del pedido/actor verificado en el servidor, restringido a las líneas de
-ese pedido y a la transacción de alta. El acceso directo sin contexto de venta,
-el contexto reutilizado y los cruces de tienda tendrán pruebas negativas. Los
-locks y autorización de 002 para ajustes manuales permanecen separados.
+hash. El cliente es obligatorio. El servidor toma precio, SKU y nombre bajo el
+lock de capacidad de catálogo. Primero inserta la cabecera sin confirmar la
+transacción para habilitar el contexto local de venta y luego bloquea los saldos.
+El mes de cuota y created_at se calculan desde el mismo reloj de transacción.
+Un fallo revierte cabecera, líneas, inventario, movimientos, contador y auditoría.
+
+`202612170003_checkout.sql` añade las tablas de pedidos y referencia cada
+movimiento de venta a una línea de la misma tienda. El contexto del servidor
+referencia una orden recién creada por ese actor en la misma transacción. Para
+actualizar stock, RLS exige también la línea y su balance final. El adapter
+verifica exactamente una actualización por línea y conserva el reservado.
+Los ajustes manuales mantienen la policy de OWNER y los movimientos de venta
+son únicos por línea. El idempotency ledger enlaza la orden y devuelve la
+respuesta de creación, incluso si un flujo posterior modifica despacho o cobros.
 
 ## Cobros y despacho previstos
 

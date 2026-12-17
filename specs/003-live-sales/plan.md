@@ -2,8 +2,9 @@
 
 Rama `003-live-sales` · 2026-12-17 · [Especificación](spec.md)
 
-Entrega inicial verificada localmente: carrito portable y API de transmisiones.
-Checkout sigue pendiente. [Resultados de T007](session-t007-live.md).
+T007 verificada localmente con API de transmisiones y checkout de venta
+confirmada. T008 cubre cobros, despacho, dashboard, CSV e interfaz.
+[Transmisiones](session-t007-live.md) · [Checkout](session-t007-checkout.md).
 
 ## Resumen
 

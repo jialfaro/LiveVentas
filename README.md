@@ -1,8 +1,9 @@
 # LiveVentas — Starter SDD para Codex
 Paquete SDD v0.2 — Rust Full Stack. **001 y 002 verificadas localmente**. LiveVentas incluye Auth, tiendas, catálogo, inventario y clientes. CI Linux sigue pendiente por la incidencia de facturación comunicada el 17-12-2026. Desarrollo local con presupuesto cero. [Revisión 001](specs/001-foundation/gate-review.md) · [Revisión 002](specs/002-catalog/gate-review.md) · [Validación Linux](specs/001-foundation/ci-linux.md).
 
-**003 en curso.** La API local puede iniciar, consultar y cerrar transmisiones.
-La creación de pedidos y la interfaz de venta siguen en implementación.
+**003 en curso.** La API local gestiona transmisiones y confirma ventas con precios
+del catálogo, descuento de stock y cuota mensual. La interfaz de venta y los
+cobros manuales corresponden a T008.
 [Plan de ventas rápidas](specs/003-live-sales/plan.md).
 
 ## Probar Auth y tiendas 001

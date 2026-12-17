@@ -44,7 +44,7 @@ jobs:
       - run: cargo xtask test-postgres-probe
       - run: cargo xtask migrate-foundation
       - run: cargo clippy --locked -p liveventas-persistence --no-default-features --features native,test-support --all-targets -- -D warnings
-      - run: cargo test --locked -p liveventas-persistence --no-default-features --features native,test-support --test rls --test onboarding --test catalog --test live
+      - run: cargo test --locked -p liveventas-persistence --no-default-features --features native,test-support --test rls --test onboarding --test catalog --test live --test sales
       - run: cargo check --locked -p liveventas-persistence --no-default-features --features worker --target wasm32-unknown-unknown
       - run: cargo xtask test-rls-worker
       - run: cargo xtask test-data-api

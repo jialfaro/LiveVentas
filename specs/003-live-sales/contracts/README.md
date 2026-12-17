@@ -9,9 +9,9 @@ CSRF e Idempotency-Key UUID. La respuesta no se almacena en caché.
 | POST /live-sessions | `channel`, `label`. 201 con UUID y fecha UTC de inicio. |
 | GET /live-sessions | `open`, `limit`, `cursor` opcionales. 200 paginado. |
 | POST /live-sessions/{id}/close | Objeto JSON vacío `{}`. 200 con fecha UTC de cierre. |
-| POST /orders | Cliente, sesión opcional y 1–20 líneas `variant_id`, `qty`. Sin sesión, canal MANUAL. 201 CONFIRMED con saldo inicial y precios congelados. |
-| GET /orders | Listado de pedidos propios paginado. |
-| GET /orders/{id} | Pedido propio, líneas, cobros y estado de entrega. |
+| POST /orders | `customer_id`, `live_session_id` opcional y 1–20 `items` con `variant_id` y `qty`. Sin sesión, canal MANUAL. 201 con `order` CONFIRMED y líneas `items` a precio congelado. |
+| GET /orders | Resúmenes de la tienda en `items`, con `limit` y `cursor` UUID opaco. Devuelve `quota` con primer día del mes Lima, uso y límite. |
+| GET /orders/{id} | `order` con saldo y estado de entrega e `items` con precios congelados. Los movimientos de cobro se integran en T008. |
 | POST /orders/{id}/payments | Método, importe positivo, referencia opcional. Devuelve recibo interno, saldo restante y registro manual. |
 | POST /orders/{id}/fulfillment | Etapa siguiente autorizada. Devuelve estado e historial. |
 | GET /dashboard | Resumen de día Lima con ventas, cobros y pendientes separados. |
@@ -22,7 +22,7 @@ recurso ajeno o invisible 404, cargo de cupo/stock/estado/idempotencia 409,
 validación de dominio 422, rate limit 429 y dependencia temporal 503. Clave
 idéntica con el mismo contenido devuelve el resultado original.
 
-Inicio, listado y cierre de transmisiones están disponibles en el Worker local.
-Las rutas de pedidos, cobros, despacho, resumen y exportación pertenecen a las
-siguientes entregas del plan. El listado de transmisiones admite `open=true`
+Transmisiones y pedidos confirmados están disponibles en el Worker local.
+Cobros, despacho, resumen y exportación corresponden a T008. El listado de
+transmisiones admite `open=true`
 para abiertas y `open=false` para cerradas. Si se omite, devuelve ambos estados.

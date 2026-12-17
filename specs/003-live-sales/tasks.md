@@ -16,9 +16,9 @@ ejecutada en esta rama.
 
 ## US2 — Checkout
 
-- [ ] T007-E [US2] Definir migración aditiva para orders/order_items, cuota mensual Lima y ledger en supabase/migrations. Cubrir contexto servidor, FK, RLS y pruebas de límites de rol sin ampliar ajustes manuales.
-- [ ] T007-F [US2] Implementar persistencia de checkout y lecturas en crates/persistence/src/sales.rs. Probar dos vendedores por última unidad y cuota, precios congelados, venta en sesión cerrada, rollback, cruces e idempotencia.
-- [ ] T007-G [US2] Exponer creación, detalle y listado en apps/api/src/sales.rs, DTO y OpenAPI. Probar HTTPS y CSRF, respuestas por rol y stock/cupo concurrentes.
+- [x] T007-E [US2] Definir migración aditiva para orders/order_items, cuota mensual Lima y ledger en supabase/migrations. Cubrir contexto servidor, FK, RLS y pruebas de límites de rol sin ampliar ajustes manuales.
+- [x] T007-F [US2] Implementar persistencia de checkout y lecturas en crates/persistence/src/sales.rs. Probar dos vendedores por última unidad y cuota, precios congelados, venta en sesión cerrada, rollback, cruces e idempotencia.
+- [x] T007-G [US2] Exponer creación, detalle y listado en apps/api/src/sales.rs, DTO y OpenAPI. Probar HTTPS y CSRF, respuestas por rol y stock/cupo concurrentes.
 
 ## US3 — Cobro y despacho
 
