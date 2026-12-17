@@ -1,7 +1,9 @@
 //! Casos de uso y puerto transaccional; no depende del runtime ni de DTO HTTP.
 pub mod catalog;
 pub mod live;
+pub mod reports;
 pub mod sales;
+pub mod settlement;
 use liveventas_domain::{Member, Subscription, Tenant, TenantName, Uuid};
 use std::future::Future;
 

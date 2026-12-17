@@ -16,11 +16,35 @@ pub struct Reply {
     pub headers: String,
     pub body: Value,
 }
+pub struct RawReply {
+    pub status: u16,
+    pub headers: String,
+    pub body: String,
+}
 fn quoted(value: &str) -> String {
     assert!(!value.contains(['\r', '\n']), "Header inesperado");
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 pub fn request(url: &str, method: &str, headers: &[(&str, String)], body: Option<&Value>) -> Reply {
+    let raw = request_raw(url, method, headers, body);
+    let reply = Reply {
+        status: raw.status,
+        headers: raw.headers,
+        body: if raw.body.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&raw.body).expect("Respuesta JSON requerida")
+        },
+    };
+    validate_public_contract(url, method, &reply);
+    reply
+}
+pub fn request_raw(
+    url: &str,
+    method: &str,
+    headers: &[(&str, String)],
+    body: Option<&Value>,
+) -> RawReply {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut config = format!("url = {}\nrequest = {}\n", quoted(url), quoted(method));
     for (name, value) in headers {
@@ -74,18 +98,11 @@ pub fn request(url: &str, method: &str, headers: &[(&str, String)], body: Option
         .unwrap()
         .parse()
         .unwrap();
-    let body = if raw.trim().is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(raw).expect("Respuesta JSON requerida")
-    };
-    let reply = Reply {
+    RawReply {
         status,
         headers: headers.to_owned(),
-        body,
-    };
-    validate_public_contract(url, method, &reply);
-    reply
+        body: raw.to_owned(),
+    }
 }
 
 fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
@@ -127,8 +144,23 @@ fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
         } else {
             serde_json::from_value::<live::LiveResponse>(reply.body.clone()).is_ok()
         }
+    } else if path.ends_with("/dashboard") {
+        serde_json::from_value::<sales::SalesDashboardResponse>(reply.body.clone()).is_ok()
     } else if path.split('/').nth(4) == Some("orders") {
-        if method == "GET" && path.ends_with("/orders") {
+        if path.ends_with("/payments") {
+            if method == "GET" {
+                serde_json::from_value::<sales::PaymentList>(reply.body.clone()).is_ok()
+            } else {
+                serde_json::from_value::<sales::PaymentReceiptResponse>(reply.body.clone()).is_ok()
+            }
+        } else if path.ends_with("/fulfillment") {
+            if method == "GET" {
+                serde_json::from_value::<sales::FulfillmentHistory>(reply.body.clone()).is_ok()
+            } else {
+                serde_json::from_value::<sales::FulfillmentEventResponse>(reply.body.clone())
+                    .is_ok()
+            }
+        } else if method == "GET" && path.ends_with("/orders") {
             serde_json::from_value::<sales::OrderList>(reply.body.clone()).is_ok()
         } else {
             serde_json::from_value::<sales::SaleResponse>(reply.body.clone()).is_ok()

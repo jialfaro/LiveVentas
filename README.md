@@ -2,8 +2,9 @@
 Paquete SDD v0.2 — Rust Full Stack. **001 y 002 verificadas localmente**. LiveVentas incluye Auth, tiendas, catálogo, inventario y clientes. CI Linux sigue pendiente por la incidencia de facturación comunicada el 17-12-2026. Desarrollo local con presupuesto cero. [Revisión 001](specs/001-foundation/gate-review.md) · [Revisión 002](specs/002-catalog/gate-review.md) · [Validación Linux](specs/001-foundation/ci-linux.md).
 
 **003 en curso.** La API local gestiona transmisiones y confirma ventas con precios
-del catálogo, descuento de stock y cuota mensual. La interfaz de venta y los
-cobros manuales corresponden a T008.
+del catálogo, descuento de stock y cuota mensual. También registra cobros
+manuales, controla el despacho y sirve un resumen diario y un CSV privado.
+La interfaz de operación y su verificación en navegador siguen pendientes.
 [Plan de ventas rápidas](specs/003-live-sales/plan.md).
 
 ## Probar Auth y tiendas 001

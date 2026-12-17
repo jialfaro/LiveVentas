@@ -3,16 +3,18 @@
 Rama `003-live-sales` · 2026-12-17 · [Especificación](spec.md)
 
 T007 verificada localmente con API de transmisiones y checkout de venta
-confirmada. T008 cubre cobros, despacho, dashboard, CSV e interfaz.
-[Transmisiones](session-t007-live.md) · [Checkout](session-t007-checkout.md).
+confirmada. T008-A/B incorpora cobros, despacho, resumen diario y CSV a la API.
+T008-C/D cubre la interfaz y el gate.
+[Transmisiones](session-t007-live.md) · [Checkout](session-t007-checkout.md) ·
+[Cobros y reportes](session-t008-operations.md).
 
 ## Resumen
 
 OWNER y SELLER pueden iniciar o cerrar una transmisión y registrar una venta
 confirmada desde su tienda. PostgreSQL conserva las líneas con su precio al vender,
 el movimiento de stock, la cuota del mes y la clave idempotente en la misma
-transacción. El siguiente incremento registra cobros manuales, gestiona despacho
-y entrega, y presenta resumen diario y exportación CSV privada.
+transacción. La API registra cobros manuales, gestiona despacho y entrega,
+y ofrece resumen diario y exportación CSV privada.
 
 Dependencia funcional local aprobada en [002](../002-catalog/gate-review.md).
 La validación Linux queda registrada como pendiente por la incidencia de
@@ -29,7 +31,7 @@ facturación. El desarrollo utiliza el Supabase local y el Worker/Rust existente
 | Pruebas | Rust nativo y Wasm, PostgreSQL real, HTTPS local y WebDriver Chrome |
 | Almacenamiento | PostgreSQL privado. Horas UTC, día/mes comercial America/Lima |
 | Dinero | PEN en céntimos i64. Precios del servidor y aritmética comprobada |
-| Alcance | 20 líneas por carrito, cantidades enteras positivas y páginas de hasta 50 |
+| Alcance | 20 líneas por carrito, cantidades enteras positivas, páginas de hasta 50 en JSON y 1000 en CSV |
 
 ## Constitución
 
@@ -44,7 +46,7 @@ La siguiente fase de reservas conserva su propio alcance.
 
 - `crates/domain/src/sales.rs` y `crates/domain/tests/sales.rs` para las reglas puras.
 - `crates/application/src/live.rs` y `crates/persistence/src/live.rs` para transmisiones.
-- `crates/application/src/sales.rs` y `crates/persistence/src/sales.rs` para checkout, cobros y despacho.
+- `crates/application/src/{sales,settlement,reports}.rs` y `crates/persistence/src/sales.rs` con sus módulos de cobros, despacho y reportes.
 - Migraciones aditivas bajo `supabase/migrations/`, registradas por el ejecutor Rust.
 - `apps/api/src/live.rs`, `apps/api/src/sales.rs`, `crates/contracts/src/` y `contracts/openapi.json`.
 - `apps/web/src/sales.rs` y suites Rust bajo `tests/foundation/tests/` y `crates/persistence/tests/`.

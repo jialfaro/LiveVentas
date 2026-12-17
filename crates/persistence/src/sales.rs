@@ -19,6 +19,9 @@ use tokio_postgres::{
 };
 use uuid::Uuid;
 
+mod reports;
+mod settlement;
+
 pub struct PgSales<'a> {
     client: &'a mut Client,
 }
@@ -36,6 +39,8 @@ fn parse_id(value: &str) -> StoreResult<Uuid> {
 const ORDER_COLUMNS: &str = r#"
     id::text,customer_id::text,live_session_id::text,channel,commercial_status,fulfillment_status,
     currency,total_minor,created_by::text,
+    coalesce((SELECT max(p.paid_after_minor) FROM liveventas_private.payment_entries p
+              WHERE p.tenant_id=orders.tenant_id AND p.order_id=orders.id),0) AS net_paid_minor,
     to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
 "#;
 
@@ -52,8 +57,7 @@ fn order(row: &Row) -> StoreResult<OrderSummary> {
         fulfillment_status: row.get("fulfillment_status"),
         currency: row.get("currency"),
         total_minor: row.get("total_minor"),
-        // El cobro manual se integra en T008.
-        net_paid_minor: 0,
+        net_paid_minor: row.get("net_paid_minor"),
         created_by: parse_id(row.get("created_by"))?,
         created_at: row.get("created_at"),
     })

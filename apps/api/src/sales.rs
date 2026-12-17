@@ -20,6 +20,9 @@ use liveventas_persistence::sales::PgSales;
 use uuid::Uuid;
 use worker::{Context, Env, Method, Request, Response};
 
+mod reports;
+mod settlement;
+
 fn failure(error: StoreError) -> Failure {
     match error {
         StoreError::Conflict => Failure {
@@ -96,6 +99,18 @@ fn page(req: &Request) -> AppResult<OrderPage> {
     })
 }
 
+fn paginate<T>(items: &mut Vec<T>, limit: usize, id: impl FnOnce(&T) -> Uuid) -> Option<String> {
+    let more = items.len() > limit;
+    items.truncate(limit);
+    if more {
+        items
+            .last()
+            .map(|item| URL_SAFE_NO_PAD.encode(id(item).as_bytes()))
+    } else {
+        None
+    }
+}
+
 fn cart(request: &ConfirmSaleRequest) -> AppResult<Cart> {
     if request.customer_id.is_nil()
         || request.live_session_id.is_some_and(|id| id.is_nil())
@@ -127,6 +142,8 @@ pub async fn handle(
     let segments: Vec<_> = path.split('/').collect();
     let tenant = Uuid::parse_str(segments[3]).map_err(|_| Failure::invalid())?;
     match &segments[4..] {
+        ["dashboard"] => reports::dashboard(req, env, ctx, user, tenant).await,
+        ["orders", "export"] => reports::export(req, env, ctx, user, tenant).await,
         ["orders"] if req.method() == Method::Post => {
             let actor = SaleActor {
                 user,
@@ -154,16 +171,7 @@ pub async fn handle(
             let size = (page.limit - 1) as usize;
             let mut client = connect(env, ctx).await?;
             let mut result = PgSales::new(&mut client).list(user, tenant, page).await?;
-            let more = result.items.len() > size;
-            result.items.truncate(size);
-            let next_cursor = if more {
-                result
-                    .items
-                    .last()
-                    .map(|order| URL_SAFE_NO_PAD.encode(order.id.as_bytes()))
-            } else {
-                None
-            };
+            let next_cursor = paginate(&mut result.items, size, |order| order.id);
             json(
                 &OrderList {
                     items: result.items.into_iter().map(order_dto).collect(),
@@ -182,6 +190,27 @@ pub async fn handle(
             let mut client = connect(env, ctx).await?;
             let order = PgSales::new(&mut client).get(user, tenant, id).await?;
             json(&sale_dto(order), 200)
+        }
+        ["orders", id, endpoint @ ("payments" | "fulfillment")] => {
+            let order = Uuid::parse_str(id).map_err(|_| Failure::invalid())?;
+            let target = if *endpoint == "payments" {
+                settlement::Target::Payments
+            } else {
+                settlement::Target::Fulfillment
+            };
+            settlement::handle(
+                req,
+                env,
+                ctx,
+                settlement::Scope {
+                    user,
+                    tenant,
+                    order,
+                    request_id,
+                },
+                target,
+            )
+            .await
         }
         _ => Err(failure(StoreError::NotFound)),
     }

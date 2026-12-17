@@ -3,7 +3,7 @@
   "info": {
     "title": "LiveVentas",
     "version": "0.2.0",
-    "description": "Auth BFF, tiendas, catálogo, inventario, clientes, transmisiones y pedidos confirmados. JSON estricto hasta 4096 bytes. Rutas privadas del mismo origen HTTPS con respuestas no-store."
+    "description": "Auth BFF, tiendas, catálogo, inventario, clientes, transmisiones, pedidos confirmados, cobros manuales y despacho. JSON estricto hasta 4096 bytes. Rutas privadas del mismo origen HTTPS con respuestas no-store."
   },
   "servers": [
     {
@@ -1929,6 +1929,439 @@
           }
         }
       }
+    },
+    "/tenants/{tenantId}/orders/{orderId}/payments": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "listOrderPayments",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recibos manuales paginados de un pedido de la tienda.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogLimit"
+          },
+          {
+            "$ref": "#/components/parameters/catalogCursor"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "recordOrderPayment",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Registra un cobro manual dentro del saldo. Devuelve el saldo en el momento del registro.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentReceiptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPaymentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/tenants/{tenantId}/orders/{orderId}/fulfillment": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "getFulfillmentHistory",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transiciones registradas de preparación, despacho y entrega.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FulfillmentHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "changeOrderFulfillment",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cambia la etapa cuando el saldo es cero. Reintentar con la misma clave conserva la transición original.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FulfillmentEventResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeFulfillmentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/tenants/{tenantId}/dashboard": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "getSalesDashboard",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resumen de ventas y cobros por día calendario en Lima.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesDashboardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "description": "Día calendario en America/Lima. Por defecto se usa el día actual en Lima.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenantId}/orders/export": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "exportDailyOrders",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Una página privada de pedidos en CSV del día solicitado.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Content-Disposition": {
+                "description": "Nombre del archivo CSV para descarga.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Report-Day": {
+                "description": "Fecha de Lima utilizada en esta página y en las siguientes.",
+                "schema": {
+                  "type": "string",
+                  "format": "date"
+                }
+              },
+              "X-Next-Cursor": {
+                "description": "Cursor de la página siguiente, presente si quedan pedidos.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{22}$"
+                }
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "description": "Día calendario en America/Lima. Por defecto se usa el día actual en Lima.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 500
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Valor de X-Next-Cursor de la respuesta previa. Requiere day con el valor de X-Report-Day de esa respuesta.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{22}$"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2800,7 +3233,10 @@
           "fulfillment_status": {
             "type": "string",
             "enum": [
-              "PENDING"
+              "PENDING",
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
             ]
           },
           "currency": {
@@ -2934,6 +3370,251 @@
           },
           "quota": {
             "$ref": "#/components/schemas/OrderQuotaResponse"
+          }
+        }
+      },
+      "RecordPaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "amount_minor"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "YAPE",
+              "PLIN",
+              "TRANSFERENCIA",
+              "EFECTIVO"
+            ]
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "nullable": true
+          }
+        }
+      },
+      "PaymentReceiptResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "order_id",
+          "recording",
+          "method",
+          "amount_minor",
+          "reference",
+          "paid_after_minor",
+          "balance_after_minor",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recording": {
+            "type": "string",
+            "enum": [
+              "MANUAL"
+            ],
+            "description": "Registro interno de un cobro informado por el operador."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "YAPE",
+              "PLIN",
+              "TRANSFERENCIA",
+              "EFECTIVO"
+            ]
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "nullable": true
+          },
+          "paid_after_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "balance_after_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PaymentList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentReceiptResponse"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]{22}$"
+          }
+        }
+      },
+      "ChangeFulfillmentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          }
+        }
+      },
+      "FulfillmentEventResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "order_id",
+          "from_status",
+          "to_status",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from_status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          },
+          "to_status": {
+            "type": "string",
+            "enum": [
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FulfillmentHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/FulfillmentEventResponse"
+            }
+          }
+        }
+      },
+      "SalesDashboardResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "day",
+          "confirmed_orders",
+          "sales_minor",
+          "payment_entries",
+          "collected_minor",
+          "pending_orders"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "confirmed_orders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sales_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "payment_entries": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "collected_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pending_orders": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       }

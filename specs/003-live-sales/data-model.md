@@ -45,10 +45,36 @@ Los ajustes manuales mantienen la policy de OWNER y los movimientos de venta
 son únicos por línea. El idempotency ledger enlaza la orden y devuelve la
 respuesta de creación, incluso si un flujo posterior modifica despacho o cobros.
 
-## Cobros y despacho previstos
+## Cobros y despacho
 
-Bajo lock de la venta, sumar cobros de esa orden, asegurar monto dentro del saldo
-y guardar asiento, idempotencia y auditoría. PENDING → PREPARING → SHIPPED →
-DELIVERED, con entrega directa desde PREPARING. Solo CONFIRMED con saldo cero.
-La API informa que el registro es manual. CSV desde una lectura autorizada de
-la tienda, con límites de consulta y datos propios.
+OWNER y SELLER activos pueden registrar cobros manuales en PEN y cambiar la
+etapa de una venta de su tienda. Los asientos admiten YAPE, PLIN,
+TRANSFERENCIA y EFECTIVO, con referencia opcional de hasta 120 caracteres.
+La API identifica el registro como manual.
+
+`202612170004_order_operations.sql` añade asientos y transiciones inmutables,
+y un ledger idempotente que apunta al resultado de cada operación. Orden de
+locks: clave idempotente → fila de la orden. El adaptador lee el último
+acumulado en una consulta posterior a tomar el lock. La FK al recibo anterior,
+la unicidad del acumulado previo y el límite de saldo forman una cadena de
+asientos positivos sin bifurcaciones. Registra el importe y los saldos
+resultantes en un recibo inmutable. Repetir una clave devuelve ese recibo y sus
+saldos originales. GET de pedido muestra el saldo vigente.
+
+PENDING → PREPARING → SHIPPED → DELIVERED, con entrega directa desde PREPARING.
+Las etapas solo cambian con saldo cero. La escritura requiere contexto local
+de la orden, membresía vigente e historial de la misma transacción. Las
+entradas de pago, historial y replay mantienen tenant_id, FORCE RLS, claves
+foráneas compuestas y permisos de solo inserción/lectura.
+
+## Resumen y exportación
+
+En una lectura de miembro activo y snapshot PostgreSQL, el resumen separa
+ventas por fecha de creación y cobros por fecha de asiento. Los pendientes
+cuentan las ventas de ese día que aún estén en PENDING, PREPARING o SHIPPED.
+El intervalo es desde la medianoche Lima inclusive hasta la medianoche
+siguiente exclusiva. Si no hay día explícito, se usa la fecha Lima del servidor.
+El CSV exporta pedidos de ese día con alias de la tienda, moneda, total, cobrado
+y saldo. Paginación por UUID con tope de 1000 filas y header de continuación.
+Los valores de texto se escapan como CSV y los prefijos de fórmula se neutralizan.
+Reservas y devoluciones tienen su propia vertical.

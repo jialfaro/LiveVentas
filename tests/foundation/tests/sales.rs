@@ -37,6 +37,26 @@ fn error(reply: Reply, status: u16, code: &str) {
     assert_eq!(reply.status, status);
     assert_eq!(reply.body["code"], code);
 }
+fn csv(browser: &Browser, path: &str) -> support::RawReply {
+    let cookie = browser
+        .cookies
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    support::request_raw(
+        &format!("{ORIGIN}{path}"),
+        "GET",
+        &[("Cookie", cookie)],
+        None,
+    )
+}
+fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find_map(|(key, value)| key.eq_ignore_ascii_case(name).then(|| value.trim()))
+}
 fn shop(browser: &Browser) -> String {
     format!(
         "/v1/tenants/{}",
@@ -171,6 +191,26 @@ fn checkout_is_confirmed_priced_idempotent_and_scoped_over_https() {
     assert!(next.body["next_cursor"].is_null());
     let inventory = owner.call("GET", &format!("{root}/variants?q=ULTIMA"), None);
     assert_eq!(inventory.body["items"][0]["on_hand"], 0);
+    let export = format!("{orders}/export");
+    let first = csv(&owner, &format!("{export}?limit=1"));
+    assert_eq!(first.status, 200);
+    let day = header(&first.headers, "X-Report-Day").unwrap();
+    let cursor = header(&first.headers, "X-Next-Cursor").unwrap();
+    error(
+        owner.call("GET", &format!("{export}?cursor={cursor}"), None),
+        400,
+        "INVALID_REQUEST",
+    );
+    let second = csv(
+        &seller,
+        &format!("{export}?limit=1&day={day}&cursor={cursor}"),
+    );
+    assert_eq!(second.status, 200);
+    assert_eq!(header(&second.headers, "X-Report-Day"), Some(day));
+    assert_eq!(header(&second.headers, "X-Next-Cursor"), None);
+    assert_eq!(first.body.lines().count(), 2);
+    assert_eq!(second.body.lines().count(), 2);
+    assert_ne!(first.body, second.body);
     support::fixture_deactivate(tenant, seller_id);
     error(seller.call("GET", &orders, None), 404, "NOT_FOUND");
     seller.call("POST", "/v1/auth/logout", None);
@@ -206,5 +246,183 @@ fn free_monthly_quota_rejects_order_31_without_consuming_stock() {
         .ends_with("-01"));
     let result = owner.call("GET", &format!("{root}/variants?q=CUPO"), None);
     assert_eq!(result.body["items"][0]["on_hand"], 1);
+    owner.call("POST", "/v1/auth/logout", None);
+}
+
+#[test]
+fn manual_receipt_and_fulfillment_preserve_balance_and_history_over_https() {
+    let mut owner = Browser::default();
+    let mut seller = Browser::default();
+    support::signup(&mut owner);
+    let (_, _, seller_id) = support::signup(&mut seller);
+    let root = shop(&owner);
+    let orders = format!("{root}/orders");
+    let buyer = id(&create(
+        &owner,
+        &format!("{root}/customers"),
+        json!({"handle":"@comprador","channel":"MANUAL","contact":"solo-fixture"}),
+    ));
+    let item = sku(&owner, &root, "DESPACHO", 1);
+    let sale_key = Uuid::new_v4();
+    let request = payload(buyer, item, 1);
+    let sale = post(&owner, &orders, request.clone(), sale_key);
+    assert_eq!(sale.status, 201);
+    let order = sale.body["order"]["id"].as_str().unwrap();
+    let payments = format!("{orders}/{order}/payments");
+    let fulfillment = format!("{orders}/{order}/fulfillment");
+    let prepare = json!({"status":"PREPARING"});
+    let first = json!({"method":"YAPE","amount_minor":1490,"reference":"  SINTETICA-01  "});
+    error(seller.call("GET", &payments, None), 404, "NOT_FOUND");
+    error(create(&seller, &payments, first.clone()), 404, "NOT_FOUND");
+    error(
+        owner.custom("POST", &payments, Some(first.clone()), false, Some(ORIGIN)),
+        403,
+        "CSRF_REJECTED",
+    );
+    error(
+        create(&owner, &payments, json!({"method":"YAPE","amount_minor":0})),
+        422,
+        "VALIDATION_FAILED",
+    );
+    error(
+        create(
+            &owner,
+            &payments,
+            json!({"method":"TARJETA","amount_minor":1}),
+        ),
+        422,
+        "VALIDATION_FAILED",
+    );
+    error(
+        create(&owner, &fulfillment, prepare.clone()),
+        409,
+        "CONFLICT",
+    );
+    let tenant = root.rsplit('/').next().unwrap().parse().unwrap();
+    support::fixture_plan(tenant);
+    assert_eq!(
+        create(
+            &owner,
+            &format!("{root}/memberships"),
+            json!({"user_id":seller_id})
+        )
+        .status,
+        201
+    );
+
+    let key = Uuid::new_v4();
+    let receipt = post(&seller, &payments, first.clone(), key);
+    assert_eq!(receipt.status, 201);
+    assert_eq!(receipt.body["recording"], "MANUAL");
+    assert_eq!(receipt.body["reference"], "SINTETICA-01");
+    assert_eq!(receipt.body["balance_after_minor"], 3500);
+    error(
+        create(&seller, &fulfillment, prepare.clone()),
+        409,
+        "CONFLICT",
+    );
+    let balance = owner.call("GET", &format!("{orders}/{order}"), None);
+    assert_eq!(balance.body["order"]["balance_minor"], 3500);
+    error(
+        post(
+            &seller,
+            &payments,
+            json!({"method":"YAPE","amount_minor":1}),
+            key,
+        ),
+        409,
+        "CONFLICT",
+    );
+
+    let finish = json!({"method":"EFECTIVO","amount_minor":3500});
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| create(&owner, &payments, finish.clone()));
+        let b = scope.spawn(|| create(&seller, &payments, finish.clone()));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let mut statuses = [a.status, b.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [201, 409]);
+    assert_eq!(post(&seller, &payments, first, key).body, receipt.body);
+    let first_page = owner.call("GET", &format!("{payments}?limit=1"), None);
+    assert_eq!(first_page.status, 200);
+    let cursor = first_page.body["next_cursor"].as_str().unwrap();
+    let second_page = owner.call("GET", &format!("{payments}?limit=1&cursor={cursor}"), None);
+    assert_eq!(second_page.status, 200);
+    assert!(second_page.body["next_cursor"].is_null());
+    assert_ne!(
+        first_page.body["items"][0]["id"],
+        second_page.body["items"][0]["id"]
+    );
+
+    error(
+        create(&owner, &fulfillment, json!({"status":"DELIVERED"})),
+        409,
+        "CONFLICT",
+    );
+    let prepare_key = Uuid::new_v4();
+    let prepared = post(&seller, &fulfillment, prepare.clone(), prepare_key);
+    assert_eq!(prepared.status, 200);
+    assert_eq!(prepared.body["from_status"], "PENDING");
+    assert_eq!(
+        create(&owner, &fulfillment, json!({"status":"SHIPPED"})).status,
+        200
+    );
+    assert_eq!(
+        create(&seller, &fulfillment, json!({"status":"DELIVERED"})).status,
+        200
+    );
+    assert_eq!(
+        post(&seller, &fulfillment, prepare, prepare_key).body,
+        prepared.body
+    );
+    let history = owner.call("GET", &fulfillment, None);
+    assert_eq!(history.status, 200);
+    assert_eq!(history.body["items"].as_array().unwrap().len(), 3);
+    assert_eq!(history.body["items"][2]["to_status"], "DELIVERED");
+    let live_order = owner.call("GET", &format!("{orders}/{order}"), None);
+    assert_eq!(live_order.body["order"]["balance_minor"], 0);
+    assert_eq!(live_order.body["order"]["fulfillment_status"], "DELIVERED");
+    assert_eq!(post(&owner, &orders, request, sale_key).body, sale.body);
+    let dashboard = format!("{root}/dashboard");
+    let report = seller.call("GET", &dashboard, None);
+    assert_eq!(report.status, 200);
+    assert_eq!(report.body["confirmed_orders"], 1);
+    assert_eq!(report.body["sales_minor"], 4990);
+    assert_eq!(report.body["payment_entries"], 2);
+    assert_eq!(report.body["collected_minor"], 4990);
+    assert_eq!(report.body["pending_orders"], 0);
+    error(
+        owner.call("GET", &format!("{dashboard}?day=2026-02-29"), None),
+        400,
+        "INVALID_REQUEST",
+    );
+    let day = report.body["day"].as_str().unwrap();
+    let export = format!("{orders}/export?day={day}");
+    let result = csv(&seller, &export);
+    assert_eq!(result.status, 200);
+    assert_eq!(
+        header(&result.headers, "Content-Type"),
+        Some("text/csv; charset=utf-8")
+    );
+    assert_eq!(header(&result.headers, "Cache-Control"), Some("no-store"));
+    assert_eq!(header(&result.headers, "X-Report-Day"), Some(day));
+    assert_eq!(
+        header(&result.headers, "Content-Disposition"),
+        Some(format!("attachment; filename=\"pedidos-{day}.csv\"").as_str()),
+    );
+    assert!(result.body.contains(r#""'@comprador""#));
+    assert!(result.body.contains(r#""DELIVERED",PEN,4990,4990,0"#));
+    assert!(!result.body.contains("solo-fixture"));
+    error(
+        Browser::default().call("GET", &export, None),
+        401,
+        "UNAUTHENTICATED",
+    );
+    support::fixture_deactivate(tenant, seller_id);
+    error(seller.call("GET", &fulfillment, None), 404, "NOT_FOUND");
+    error(seller.call("GET", &dashboard, None), 404, "NOT_FOUND");
+    error(seller.call("GET", &export, None), 404, "NOT_FOUND");
+    seller.call("POST", "/v1/auth/logout", None);
     owner.call("POST", "/v1/auth/logout", None);
 }

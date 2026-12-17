@@ -113,61 +113,56 @@ pub fn test(root: &Path) -> Result<(), String> {
     prepare(root)?;
     build(root)?;
     let cert = root.join(".tools/postgres-tls/server.crt");
-    let key = root.join(".tools/postgres-tls/server.key");
-    let _worker = super::foundation::start_worker_with_args(
-        root,
-        ".tools/foundation-auth/wrangler.toml",
-        "127.0.0.1:8788",
-        &[(
-            "NODE_EXTRA_CA_CERTS",
-            root.join(".tools/postgres-tls/ca.crt")
-                .to_str()
-                .ok_or("Ruta CA")?
-                .into(),
-        )],
-        &[
-            "--https-cert-path",
-            cert.to_str().ok_or("Ruta cert")?,
-            "--https-key-path",
-            key.to_str().ok_or("Ruta key")?,
-        ],
-    )?;
-    let _driver = start_driver(root)?;
+    let tls_key = root.join(".tools/postgres-tls/server.key");
+    let nonce = execute("openssl", &["rand", "-hex", "8"], None)?;
+    let nonce = nonce.trim();
+    if nonce.len() != 16 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Identificador de estado local inválido".into());
+    }
+    let state = root
+        .join(".tools/foundation-auth")
+        .join(format!("test-{nonce}"));
+    fs::create_dir(&state).map_err(|_| "Crear estado aislado para pruebas Auth")?;
+    let start_worker = |suite: &str| {
+        let suite_state = state.join(suite);
+        super::foundation::start_worker_with_args(
+            root,
+            ".tools/foundation-auth/wrangler.toml",
+            "127.0.0.1:8788",
+            &[(
+                "NODE_EXTRA_CA_CERTS",
+                root.join(".tools/postgres-tls/ca.crt")
+                    .to_str()
+                    .ok_or("Ruta CA")?
+                    .into(),
+            )],
+            &[
+                "--https-cert-path",
+                cert.to_str().ok_or("Ruta cert")?,
+                "--https-key-path",
+                tls_key.to_str().ok_or("Ruta key")?,
+                "--persist-to",
+                suite_state.to_str().ok_or("Ruta de estado local")?,
+            ],
+        )
+    };
     let config = status(root)?;
-    let key = config["JWT_SECRET"]
+    let jwt_secret = config["JWT_SECRET"]
         .as_str()
         .ok_or("Secreto JWT local de pruebas ausente")?;
-    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test catalog --test catalog_e2e --test e2e --test live --test sales (solo local)");
-    let result = std::process::Command::new("cargo")
-        .args([
-            "test",
-            "--locked",
-            "-p",
-            "liveventas-foundation-tests",
-            "--test",
-            "auth",
-            "--test",
-            "tenancy",
-            "--test",
-            "catalog",
-            "--test",
-            "catalog_e2e",
-            "--test",
-            "e2e",
-            "--test",
-            "live",
-            "--test",
-            "sales",
-            "--",
-            "--nocapture",
-        ])
-        .env("LIVEVENTAS_TEST_JWT_SECRET", key)
-        .current_dir(root)
-        .status()
-        .map_err(|_| "Ejecutar tests Auth")?;
-    if !result.success() {
-        return Err("Falló suite Auth/tenancy/catálogo/E2E local".into());
+    {
+        let _worker = start_worker("foundation")?;
+        let _driver = start_driver(root)?;
+        test_https(
+            root,
+            jwt_secret,
+            &["auth", "tenancy", "catalog", "catalog_e2e", "e2e", "live"],
+        )?;
     }
+    // Wrangler conserva los contadores en disco entre arranques. Cada grupo
+    // usa un directorio propio y aplica el mismo límite a la IP loopback.
+    let _worker = start_worker("sales")?;
+    test_https(root, jwt_secret, &["sales"])?;
     super::run(
         "cargo",
         &[
@@ -180,6 +175,24 @@ pub fn test(root: &Path) -> Result<(), String> {
         ],
         root,
     )
+}
+
+fn test_https(root: &Path, jwt_secret: &str, tests: &[&str]) -> Result<(), String> {
+    let mut args = vec!["test", "--locked", "-p", "liveventas-foundation-tests"];
+    args.extend(tests.iter().flat_map(|&test| ["--test", test]));
+    args.extend(["--", "--nocapture"]);
+    println!("cargo {} (solo local)", args.join(" "));
+    let result = std::process::Command::new("cargo")
+        .args(args)
+        .env("LIVEVENTAS_TEST_JWT_SECRET", jwt_secret)
+        .current_dir(root)
+        .status()
+        .map_err(|_| "Ejecutar suite HTTPS local")?;
+    if result.success() {
+        Ok(())
+    } else {
+        Err(format!("Falló suite HTTPS local: {}", tests.join(", ")))
+    }
 }
 
 struct Driver(std::process::Child);

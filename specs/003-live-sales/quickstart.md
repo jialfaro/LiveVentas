@@ -5,12 +5,14 @@ RUSTUP_HOME y PATH locales. Pruebas solo con fixtures sintéticas.
 
 ```bash
 cargo fmt --all -- --check
-cargo test --locked --offline -p liveventas-domain --test sales
+cargo test --locked --offline -p liveventas-domain --test sales --test settlement
+cargo test --locked --offline -p liveventas-application
 cargo check --locked --offline -p liveventas-domain --target wasm32-unknown-unknown
 ```
 
 Estos comandos verifican cantidades, variantes únicas, stock disponible y
-aritmética en céntimos. Para transmisiones, con Docker y TLS preparados:
+aritmética en céntimos, saldo, transiciones y escape CSV. Con Docker y TLS
+preparados:
 
 ```bash
 cargo xtask migrate-foundation
@@ -21,7 +23,13 @@ cargo xtask verify-clean-foundation
 ```
 
 La última prueba inicia Supabase aislado, compila el Worker y ejecuta las suites
-HTTPS de transmisiones y ventas con OWNER/SELLER, reintentos, aislamiento y
-cupo FREE. Las suites de PostgreSQL prueban dos SELLER por la última unidad,
-rollback tras un fallo de auditoría y protección del stock reservado. Los
-cobros, despacho y su interfaz corresponden a T008.
+HTTPS de transmisiones, ventas, cobros, despacho y reportes con OWNER/SELLER.
+Las suites PostgreSQL verifican que dos SELLER compitan por la última unidad,
+que dos cobros compitan por el mismo saldo y que el resumen respete la
+medianoche de Lima. También verifican rollback tras un fallo de auditoría,
+protección del stock reservado y aislamiento de datos por tienda.
+
+El [contrato](contracts/README.md) describe las rutas del Worker local. Para
+continuar una descarga de pedidos, enviar el `X-Next-Cursor` previo como
+`cursor` y el `X-Report-Day` como `day`. La interfaz de operación corresponde
+a T008-C.

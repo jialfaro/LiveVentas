@@ -14,6 +14,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("202612170001", "202612170001_catalog.sql"),
     ("202612170002", "202612170002_live_sessions.sql"),
     ("202612170003", "202612170003_checkout.sql"),
+    ("202612170004", "202612170004_order_operations.sql"),
 ];
 
 pub(crate) fn execute(program: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
@@ -614,6 +615,28 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ("/rest/v1/order_items?select=order_id", "public", 404),
             ("/rest/v1/order_usage?select=tenant_id", "public", 404),
             ("/rest/v1/sale_requests?select=key", "public", 404),
+            (
+                "/rest/v1/payment_entries?select=id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/order_status_history?select=id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/order_operation_requests?select=key",
+                "liveventas_private",
+                406,
+            ),
+            ("/rest/v1/payment_entries?select=id", "public", 404),
+            ("/rest/v1/order_status_history?select=id", "public", 404),
+            (
+                "/rest/v1/order_operation_requests?select=key",
+                "public",
+                404,
+            ),
         ] {
             // Headers por stdin: tokens y claves no aparecen en argv ni logs.
             let input=format!("url = \"http://127.0.0.1:54321{path}\"\nheader = \"apikey: {key}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"Accept-Profile: {profile}\"\n");
@@ -688,7 +711,7 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    println!("OK Data API: JWT A/B válidos en Auth; veinte tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
+    println!("OK Data API: JWT A/B válidos en Auth; veintitrés tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
     println!("No se ejecutó login/BFF ni se almacenaron/imprimieron tokens o claves.");
     Ok(())
 }
