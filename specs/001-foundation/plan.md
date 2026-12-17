@@ -1,6 +1,6 @@
 # Plan de implementación: 001-foundation
 
-Fecha: 2026-12-16. Estado: **aprobado; T001–T004 verificadas localmente, gate listo para revisión**.
+Fecha: 2026-12-16. Estado: **T001–T004 verificadas localmente; revisión local aprobada, CI bloqueada por cuenta GitHub**.
 Spec canónica: [spec.md](spec.md). Backlog conservado: [T001–T004](../../docs/backlog.md).
 Rama: `001-foundation`, sincronizada con `origin/001-foundation` en
 `https://github.com/jialfaro/LiveVentas`. Commit y push autorizados por el propietario.
@@ -17,6 +17,12 @@ Las decisiones de detalle que el plan identifica como abiertas siguen abiertas;
 no se cambian cuotas ni ADR por esta aprobación.
 
 ## Resultado de esta sesión
+
+Revisión vigente: [gate-review.md](gate-review.md). Se unieron las historias del
+mismo repositorio sin alterar el árbol T004 ni documentos base. El propietario
+autorizó integrar main y CI gratuito; main actualizado por avance directo. GitHub
+rechazó iniciar los tres jobs por bloqueo de facturación de la cuenta, sin ejecutar
+pasos. CI Linux no validada, gate abierto y 002 sin iniciar. No se cambió billing.
 
 Estado vigente T004: [evidencia local](session-t004.md). Auth real HTTPS, código de
 correo, cookies HttpOnly/CSRF, refresh concurrente, onboarding atómico/idempotente,

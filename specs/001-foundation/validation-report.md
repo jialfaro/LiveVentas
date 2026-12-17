@@ -1,5 +1,13 @@
 # Validaciones reales y cierre de preparación — 001
 
+## Revisión vigente del gate
+
+Ver [gate-review.md](gate-review.md). Revisión local y navegación con latencia
+aprobadas; historias Git unidas sin cambiar contenido. Main integrado y CI manual
+iniciado con autorización explícita. Run 49977716577 bloqueado por facturación
+de la cuenta GitHub antes de ejecutar pasos: no hay validación Linux. Gate abierto,
+002 sin iniciar, sin deploy ni cambios de facturación. Lo siguiente es histórico.
+
 ## Estado vigente: T001–T004 verificadas localmente
 
 [Informe T004](session-t004.md): Auth real HTTPS, cookies/CSRF, expiración y refresh

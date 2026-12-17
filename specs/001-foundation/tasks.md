@@ -5,7 +5,7 @@ Organización derivada de la plantilla `tasks-template` resuelta mediante el set
 oficial de Spec Kit 1.2.2.dev0. Se conservan los IDs T001–T004 del backlog; los
 pasos numerados dentro de cada tarea no crean IDs que colisionen con T005–T014.
 
-**T001–T004 verificadas localmente; gate local listo para revisión.** El plan fue aprobado por
+**T001–T004 verificadas localmente; revisión local aprobada, gate pendiente de CI Linux.** El plan fue aprobado por
 el propietario el 2026-12-16. Negocio, migraciones y operaciones DB quedan
 autorizados dentro de 001, sujetos al orden y los gates técnicos del plan.
 Los PoC técnicos ya compilan y pasan fmt/check/clippy. El usuario aportó salida
@@ -153,9 +153,11 @@ Seguimiento incremental verificado; evidencia en [session-t004.md](session-t004.
 - [x] T004-C SELLER restringido con cuota bajo lock e idempotencia.
 - [x] T004-D UI, OpenAPI, E2E Rust, reproducibilidad y revisión técnica del gate local.
 
-Gate local listo para revisión de entrega; no se abrió 002. CI Linux no ejecutada
-en GitHub, ni Hyperdrive/pool/caché/TLS remoto certificados. Prueba remota antes
-del piloto con autorización cloud separada; no se infiere del local.
+Revisión local aprobada; no se abrió 002. El propietario autorizó integrar main y
+CI gratuito. El primer run fue bloqueado por facturación de la cuenta antes de
+ejecutar pasos: [revisión y run](gate-review.md). CI Linux sigue sin validar.
+Hyperdrive/pool/caché/TLS remoto se prueban antes del piloto con autorización
+cloud separada; no se infieren del local. No se modificó billing ni hubo deploy.
 
 | Historia | Orden de trabajo y prueba independiente |
 |---|---|

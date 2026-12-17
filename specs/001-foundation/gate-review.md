@@ -3,6 +3,11 @@
 Fecha: 2026-12-16. Entrega funcional base: 7cda272. Alcance: fundamentos 001,
 Rust Full Stack y desarrollo local. Esta revisión no autoriza piloto ni despliegue.
 
+**Estado: revisión local aprobada; gate de integración pendiente de CI Linux.**
+Main ya contiene la entrega, con autorización explícita del propietario. GitHub
+bloqueó el primer run por una incidencia de facturación de la cuenta; no llegó
+a ejecutar ningún paso. No se inició 002 ni se modificó la facturación.
+
 ## Evidencia local
 
 | Criterio del plan | Evidencia | Estado |
@@ -45,9 +50,33 @@ sin runners grandes, caches, uploads de artefactos, proveedores cloud ni deploy.
 GitHub documenta esos runners como gratuitos para repos públicos:
 [facturación de Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
-**Estado de CI Linux: pendiente de ejecución y resultado.** No se declara verde
-por las pruebas del Mac. El cierre de este gate se actualizará con el run real;
-no se inicia 002 mientras esta revisión permanezca abierta.
+## Resultado remoto y autorización
+
+La revisión automática rechazó el primer intento de actualizar main, porque el
+permiso previo de push a 001-foundation no incluía cambiar la rama pública
+predeterminada. El comando rechazado no se ejecutó. Se subió solo la rama ya
+autorizada y se presentó la comparación revisable con ancestro común.
+
+El propietario respondió explícitamente «Autorizar integración en main y CI
+gratuito». Después se ejecutó avance directo 097b16b → 2ae462a en main y un único
+workflow_dispatch sobre main. No force push, cambio de remoto, despliegue ni
+aprovisionamiento Cloudflare/Supabase. El árbol validado se conserva.
+
+Run real: [49977716577](https://github.com/jialfaro/LiveVentas/actions/runs/49977716577),
+commit 2ae462aacb09066d39fe6ac364f364641e13c603. Sus jobs native, postgres-local y
+wasm figuran como failure, **sin pasos ejecutados**. Los tres muestran el mismo
+motivo: cuenta bloqueada por una incidencia de facturación. Es un bloqueo previo
+a la asignación/ejecución del job, no un resultado de compilación o tests.
+
+Se consultaron jobs, steps y anotaciones: steps=[] en los tres. No se descargaron
+logs privados ni se modificaron planes, tarjetas o presupuestos. No se reintentará
+CI hasta que el propietario confirme el desbloqueo. La autorización de CI gratuito
+persiste; no incluye resolver cobros o contratar servicios.
+
+**CI Linux no validada.** El gate queda abierto hasta una ejecución real aprobada;
+no se declara verde por resultados del Mac y no se inicia 002. Tras resolver el
+bloqueo, ejecutar una vez `gh workflow run ci.yml --repo jialfaro/LiveVentas --ref main`,
+inspeccionar los tres jobs y corregir cualquier fallo técnico que entonces aparezca.
 
 ## Fuera del gate local
 
