@@ -1,5 +1,13 @@
 # Validaciones reales y cierre de preparación — 001
 
+## CI Linux — actualización 2026-12-17
+
+[Evidencia y corrección](ci-linux.md): intento 3 ejecuta jobs; native pasa,
+postgres-local falla en start. Se reprodujo la autoaplicación de migraciones con
+un checkout completo y se corrigió sin modificar SQL aplicado. Test limpio real,
+Auth/API/E2E y diagnósticos sin secretos pasan localmente. Pendiente nuevo run
+Linux; gate abierto, 002 sin iniciar. Los estados siguientes son históricos.
+
 ## Revisión vigente del gate
 
 Ver [gate-review.md](gate-review.md). Revisión local y navegación con latencia

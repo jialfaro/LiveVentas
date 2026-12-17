@@ -1,5 +1,5 @@
 # LiveVentas — Starter SDD para Codex
-Paquete SDD v0.2 — Rust end-to-end · 16 dic 2026. Nombre provisional. **001 implementada y verificada localmente**: Leptos CSR, Worker Rust, Auth BFF, tiendas e incorporación restringida de SELLER. Revisión local aprobada; GitHub bloqueó CI Linux antes de iniciar los jobs. Gate abierto y 002 sin iniciar. Sin despliegue ni infraestructura cloud contratada. [Revisión del gate](specs/001-foundation/gate-review.md) · [Evidencia T004](specs/001-foundation/session-t004.md).
+Paquete SDD v0.2 — Rust end-to-end. Nombre provisional. **001 implementada y verificada localmente**: Leptos CSR, Worker Rust, Auth BFF, tiendas e incorporación restringida de SELLER. CI Linux en validación; gate abierto y 002 sin iniciar. Sin despliegue ni infraestructura cloud contratada. [Revisión del gate](specs/001-foundation/gate-review.md) · [Validación Linux](specs/001-foundation/ci-linux.md).
 
 ## Probar Auth y tiendas 001
 

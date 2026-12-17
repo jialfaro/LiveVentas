@@ -1,6 +1,6 @@
 # Plan de implementación: 001-foundation
 
-Fecha: 2026-12-16. Estado: **T001–T004 verificadas localmente; revisión local aprobada, CI bloqueada por cuenta GitHub**.
+Fecha inicial: 2026-12-16. Estado: **T001–T004 verificadas localmente; CI Linux en validación**.
 Spec canónica: [spec.md](spec.md). Backlog conservado: [T001–T004](../../docs/backlog.md).
 Rama: `001-foundation`, sincronizada con `origin/001-foundation` en
 `https://github.com/jialfaro/LiveVentas`. Commit y push autorizados por el propietario.
@@ -17,6 +17,13 @@ Las decisiones de detalle que el plan identifica como abiertas siguen abiertas;
 no se cambian cuotas ni ADR por esta aprobación.
 
 ## Resultado de esta sesión
+
+Actualización 2026-12-17: el intento 3 sí ejecutó CI. Native pasó; postgres-local
+falló en el primer arranque. Se reprodujo el fallo con los SQL presentes y se
+corrigió la autoaplicación de la CLI, manteniendo el ejecutor transaccional Rust.
+La nueva prueba limpia completa pasa localmente; se requiere revalidación Linux.
+Ver [ci-linux.md](ci-linux.md). Gate abierto y 002 sin iniciar. El registro previo
+de bloqueo administrativo se conserva como histórico, no como estado vigente.
 
 Revisión vigente: [gate-review.md](gate-review.md). Se unieron las historias del
 mismo repositorio sin alterar el árbol T004 ni documentos base. El propietario

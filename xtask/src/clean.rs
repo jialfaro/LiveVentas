@@ -111,6 +111,18 @@ pub fn verify(root: &Path) -> Result<(), String> {
         directory.join("supabase/templates/confirmation.html"),
     )
     .map_err(|_| "Copiar plantilla declarativa")?;
+    fs::create_dir(directory.join("supabase/migrations"))
+        .map_err(|_| "Crear directorio de migraciones de prueba")?;
+    for migration in [
+        "202612160001_foundation.sql",
+        "202612160002_tenancy_capacity.sql",
+    ] {
+        fs::copy(
+            root.join("supabase/migrations").join(migration),
+            directory.join("supabase/migrations").join(migration),
+        )
+        .map_err(|_| "Copiar migración inmutable a stack nuevo")?;
+    }
     let stack = Stack {
         cli: root.join(".tools/bin/supabase"),
         directory,
@@ -127,17 +139,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
         ],
         None,
     )?;
-    execute(
-        stack.cli.to_str().ok_or("Ruta CLI")?,
-        &[
-            "--workdir",
-            stack.directory.to_str().ok_or("Ruta workdir")?,
-            "start",
-            "--network-id",
-            "liveventas-foundation-loopback",
-        ],
-        None,
-    )?;
+    super::local_stack::start(root, Some(&stack.directory))?;
     for name in [
         format!("supabase_db_{}", stack.project),
         format!("supabase_kong_{}", stack.project),

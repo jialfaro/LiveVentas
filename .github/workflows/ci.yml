@@ -39,7 +39,7 @@ jobs:
       - id: supabase_cli
         run: tar -xzf .tools/downloads/supabase_3.6.0_linux_amd64.tar.gz -C .tools/bin supabase
       - run: docker network create --driver bridge --opt com.docker.network.bridge.host_binding_ipv4=127.0.0.1 --label liveventas.scope=001-foundation liveventas-foundation-loopback
-      - run: .tools/bin/supabase start --network-id liveventas-foundation-loopback > /dev/null 2>&1
+      - run: cargo xtask start-local-stack
       - run: cargo xtask prepare-postgres
       - run: cargo xtask test-postgres-probe
       - run: cargo xtask migrate-foundation

@@ -155,7 +155,9 @@ Seguimiento incremental verificado; evidencia en [session-t004.md](session-t004.
 
 Revisión local aprobada; no se abrió 002. El propietario autorizó integrar main y
 CI gratuito. El primer run fue bloqueado por facturación de la cuenta antes de
-ejecutar pasos: [revisión y run](gate-review.md). CI Linux sigue sin validar.
+ejecutar pasos: [revisión y run](gate-review.md). El intento 3 ya ejecutó jobs:
+native pasó y falló el primer arranque Supabase. La corrección del ejecutor único
+Rust pasa localmente; [CI Linux](ci-linux.md) pendiente de revalidación completa.
 Hyperdrive/pool/caché/TLS remoto se prueban antes del piloto con autorización
 cloud separada; no se infieren del local. No se modificó billing ni hubo deploy.
 

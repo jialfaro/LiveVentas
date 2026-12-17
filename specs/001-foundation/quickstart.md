@@ -13,7 +13,7 @@ Resultados que sí se observaron: [sesión T004](session-t004.md).
 Con Supabase local saludable, activar CARGO_HOME/RUSTUP_HOME/PATH como indica README.
 Si se actualizó la plantilla de correo en un stack anterior, detener **solo**
 `liveventas-foundation-local` con `supabase stop --project-id liveventas-foundation-local`
-y arrancar con `supabase start --network-id liveventas-foundation-loopback`;
+y arrancar con `cargo xtask start-local-stack`;
 conservar backup/volúmenes. No copiar la salida de claves.
 
 ```bash

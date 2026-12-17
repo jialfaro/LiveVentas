@@ -16,11 +16,15 @@ Desde la raíz de LiveVentas con Docker Desktop disponible:
 
 ```bash
 .tools/bin/supabase config validate
-.tools/bin/supabase start --network-id liveventas-foundation-loopback
+cargo xtask start-local-stack
 cargo xtask check-local-stack
 ```
 
 El arranque puede descargar imágenes oficiales y consumir disco/memoria local.
+La aplicación automática de migraciones de la CLI está desactivada: ejecutar
+`cargo xtask migrate-foundation` después de preparar TLS. Rust aplica el DDL y
+conserva el ledger SHA256; no editar SQL aplicado. El wrapper de arranque evita
+imprimir claves y produce diagnóstico por categorías sin stderr privado.
 No usar `--ignore-health-check`: un servicio no saludable es una prueba fallida.
 La configuración no está vinculada a cloud. No ejecutar login, link, db push,
 reset, init --force ni el stack experimental como parte de este setup.

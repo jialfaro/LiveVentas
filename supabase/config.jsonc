@@ -20,7 +20,9 @@
     "health_timeout": "2m",
     // No equivale al pool remoto Hyperdrive; se evaluará en T003.
     "pooler": { "enabled": false },
-    "migrations": { "enabled": true, "schema_paths": [] },
+    // El ejecutor canónico es cargo xtask migrate-foundation: transacción y ledger SHA256.
+    // La CLI no aplica DDL propio automáticamente antes de preparar Auth/TLS/roles.
+    "migrations": { "enabled": false, "schema_paths": [] },
     "seed": { "enabled": false, "sql_paths": [] }
   },
   "auth": {

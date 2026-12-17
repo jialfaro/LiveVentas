@@ -124,6 +124,7 @@ fn execute() -> Result<(), String> {
         }
         Some("smoke-http") => smoke::run(),
         Some("check-local-stack") => local_stack::check(&root),
+        Some("start-local-stack") => local_stack::start(&root,None),
         Some("check-repository") => repository::check(&root),
         Some("build-spikes") => {
             run(
@@ -134,7 +135,7 @@ fn execute() -> Result<(), String> {
             build_worker(&root)
         }
         _ => Err(
-            "Uso: cargo xtask doctor|check-spikes|build-worker|build-spikes|smoke-http|check-local-stack|check-repository|build-api|build-foundation|test-http|prepare-postgres|build-postgres-probe|test-postgres-probe|migrate-foundation|test-rls-worker|test-data-api|test-db-constraints|prepare-auth|build-auth|test-auth|verify-clean-foundation".to_owned(),
+            "Uso: cargo xtask doctor|check-spikes|build-worker|build-spikes|smoke-http|start-local-stack|check-local-stack|check-repository|build-api|build-foundation|test-http|prepare-postgres|build-postgres-probe|test-postgres-probe|migrate-foundation|test-rls-worker|test-data-api|test-db-constraints|prepare-auth|build-auth|test-auth|verify-clean-foundation".to_owned(),
         ),
     }
 }

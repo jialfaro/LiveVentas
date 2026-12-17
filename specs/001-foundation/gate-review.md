@@ -3,10 +3,12 @@
 Fecha: 2026-12-16. Entrega funcional base: 7cda272. Alcance: fundamentos 001,
 Rust Full Stack y desarrollo local. Esta revisión no autoriza piloto ni despliegue.
 
-**Estado: revisión local aprobada; gate de integración pendiente de CI Linux.**
-Main ya contiene la entrega, con autorización explícita del propietario. GitHub
-bloqueó el primer run por una incidencia de facturación de la cuenta; no llegó
-a ejecutar ningún paso. No se inició 002 ni se modificó la facturación.
+**Estado: revisión local aprobada; gate pendiente de CI Linux completa.**
+Main contiene la entrega con autorización explícita. El intento 3 sí ejecuta jobs:
+native pasó y postgres-local detectó un fallo de primer arranque. La reproducción
+y corrección están en [ci-linux.md](ci-linux.md); requieren nueva validación remota.
+Los apartados siguientes conservan el registro de la integración y bloqueo inicial.
+No se inició 002 ni se modificó la facturación.
 
 ## Evidencia local
 
