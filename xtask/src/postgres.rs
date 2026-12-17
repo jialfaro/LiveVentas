@@ -8,6 +8,12 @@ use std::{
 };
 
 pub const CONTAINER: &str = "supabase_db_liveventas-foundation-local";
+pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
+    ("202612160001", "202612160001_foundation.sql"),
+    ("202612160002", "202612160002_tenancy_capacity.sql"),
+    ("202612170001", "202612170001_catalog.sql"),
+    ("202612170002", "202612170002_live_sessions.sql"),
+];
 
 pub(crate) fn execute(program: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
     let mut child = Command::new(program)
@@ -384,12 +390,9 @@ pub fn migrate(root: &Path) -> Result<(), String> {
     let fixtures = fs::read_to_string(root.join("spikes/001-postgres/fixtures.sql"))
         .map_err(|_| "No se pudo leer fixtures")?;
     sql(&format!("BEGIN;\n{fixtures}\nCOMMIT;\n"))?;
-    for (version, name) in [
-        ("202612160002", "202612160002_tenancy_capacity.sql"),
-        ("202612170001", "202612170001_catalog.sql"),
-    ] {
+    for &(version, name) in &MIGRATIONS[1..] {
         let path = root.join("supabase/migrations").join(name);
-        let ddl = fs::read_to_string(&path).map_err(|_| "Leer migración catálogo")?;
+        let ddl = fs::read_to_string(&path).map_err(|_| format!("Leer migración {version}"))?;
         use sha2::{Digest, Sha256};
         let digest: String = Sha256::digest(ddl.as_bytes())
             .iter()
@@ -406,7 +409,10 @@ pub fn migrate(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    println!("Migraciones foundation/tenancy/catalog verificadas por SHA256; fixtures sintéticas locales preparadas.");
+    println!(
+        "{} migraciones verificadas por SHA256; fixtures sintéticas locales preparadas.",
+        MIGRATIONS.len()
+    );
     Ok(())
 }
 
@@ -575,6 +581,18 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ("/rest/v1/stock_movements?select=id", "public", 404),
             ("/rest/v1/customers?select=id", "public", 404),
             ("/rest/v1/catalog_requests?select=key", "public", 404),
+            (
+                "/rest/v1/live_sessions?select=id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/live_requests?select=key",
+                "liveventas_private",
+                406,
+            ),
+            ("/rest/v1/live_sessions?select=id", "public", 404),
+            ("/rest/v1/live_requests?select=key", "public", 404),
         ] {
             // Headers por stdin: tokens y claves no aparecen en argv ni logs.
             let input=format!("url = \"http://127.0.0.1:54321{path}\"\nheader = \"apikey: {key}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"Accept-Profile: {profile}\"\n");
@@ -649,7 +667,7 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    println!("OK Data API: JWT A/B válidos en Auth; catorce tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
+    println!("OK Data API: JWT A/B válidos en Auth; dieciséis tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
     println!("No se ejecutó login/BFF ni se almacenaron/imprimieron tokens o claves.");
     Ok(())
 }

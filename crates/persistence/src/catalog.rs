@@ -1,10 +1,10 @@
 //! Escrituras de catálogo atómicas con RLS, cuota serializada e idempotencia.
+use crate::transaction::{canonical, db, lock, read_member};
 use liveventas_application::{catalog::*, StoreError, StoreResult};
 use liveventas_domain::{
     inventory::{InventoryBalance, InventoryError},
     Uuid,
 };
-use sha2::{Digest, Sha256};
 use tokio_postgres::{types::Type, Client, Row, Transaction};
 
 pub struct PgCatalog<'a> {
@@ -25,36 +25,6 @@ impl<'a> PgCatalog<'a> {
         self.fail_after_write = true;
         self
     }
-}
-fn db(error: tokio_postgres::Error) -> StoreError {
-    match error.code().map(|c| c.code()) {
-        Some("23505") => StoreError::Conflict,
-        Some("23503" | "23514") => StoreError::Invalid,
-        Some("42501") => StoreError::Forbidden,
-        _ => StoreError::Unavailable,
-    }
-}
-fn digest(fields: &[&str]) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    for field in fields {
-        hash.update((field.len() as u64).to_be_bytes());
-        hash.update(field.as_bytes());
-    }
-    hash.finalize().into()
-}
-fn canonical(fields: &[&str]) -> String {
-    digest(fields).iter().map(|b| format!("{b:02x}")).collect()
-}
-async fn lock(tx: &Transaction<'_>, fields: &[&str]) -> StoreResult<()> {
-    let key = i64::from_be_bytes(
-        digest(fields)[..8]
-            .try_into()
-            .map_err(|_| StoreError::Unavailable)?,
-    );
-    tx.query_typed("SELECT pg_advisory_xact_lock($1)", &[(&key, Type::INT8)])
-        .await
-        .map_err(db)?;
-    Ok(())
 }
 fn id(row: &Row, column: &str) -> StoreResult<Uuid> {
     Uuid::parse_str(row.get::<_, &str>(column)).map_err(|_| StoreError::Unavailable)
@@ -188,40 +158,6 @@ async fn get_variant(
     variant(rows.first().ok_or(StoreError::NotFound)?)
 }
 
-async fn read_catalog(
-    client: &mut Client,
-    user: Uuid,
-    tenant: Uuid,
-) -> StoreResult<Transaction<'_>> {
-    // Visibilidad, cuota y filas de una página comparten un snapshot.
-    let tx = client
-        .build_transaction()
-        .isolation_level(tokio_postgres::IsolationLevel::RepeatableRead)
-        .read_only(true)
-        .start()
-        .await
-        .map_err(db)?;
-    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
-        .await
-        .map_err(db)?;
-    crate::set_identity(&tx, user).await.map_err(db)?;
-    let member = tx
-        .query_typed(
-            "SELECT 1 FROM liveventas_private.memberships
-         WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",
-            &[
-                (&tenant.to_string(), Type::TEXT),
-                (&user.to_string(), Type::TEXT),
-            ],
-        )
-        .await
-        .map_err(db)?;
-    if member.is_empty() {
-        return Err(StoreError::NotFound);
-    }
-    Ok(tx)
-}
-
 fn search_pattern(query: &str) -> String {
     let mut pattern = String::from("%");
     for ch in query.chars() {
@@ -318,7 +254,7 @@ impl CatalogStore for PgCatalog<'_> {
                 true,
             ),
         };
-        let tx = read_catalog(self.client, user, tenant).await?;
+        let tx = read_member(self.client, user, tenant).await?;
         let rows = tx.query_typed(
             r#"SELECT id::text AS customer_id, channel,handle,name,contact,
                   to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
@@ -349,7 +285,7 @@ impl CatalogStore for PgCatalog<'_> {
         {
             return Err(StoreError::Invalid);
         }
-        let tx = read_catalog(self.client, user, tenant).await?;
+        let tx = read_member(self.client, user, tenant).await?;
         let tenant = tenant.to_string();
         let query = format!(
             "{SELECT_VARIANT}
@@ -402,7 +338,7 @@ impl CatalogStore for PgCatalog<'_> {
         if !(1..=51).contains(&page.limit) {
             return Err(StoreError::Invalid);
         }
-        let tx = read_catalog(self.client, user, tenant).await?;
+        let tx = read_member(self.client, user, tenant).await?;
         get_variant(&tx, tenant, variant, false).await?;
         let rows = tx.query_typed(
             r#"SELECT id::text AS movement_id,variant_id::text,delta_on_hand,reason,actor_id::text,

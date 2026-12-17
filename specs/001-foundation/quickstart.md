@@ -48,7 +48,7 @@ cargo xtask verify-clean-foundation
 Test-auth compila UI/Worker local y ejecuta Auth, tenancy, E2E y abuso. Usa Chrome
 headless con perfil efímero y emulación de 390 px. CHROMEDRIVER/CHROME_BINARY son
 overrides opcionales del harness; no habilitar acceso WebDriver al navegador personal.
-Verify-clean inicia otro stack nuevo en 54331/54332/54334, aplica todas las migraciones
+Verify-clean inicia otro stack nuevo en los puertos loopback anunciados por el comando, aplica todas las migraciones
 registradas (las dos de 001 y catálogo al trabajar en la rama 002),
 prueba DB/HTTPS/Auth/API/UI y lo detiene conservando volúmenes. Nunca resetea el
 stack habitual. Requiere esas herramientas/TLS ya preparados, no reinstala el Mac.

@@ -42,3 +42,7 @@ required-features = ["native", "test-support"]
 [[test]]
 name = "catalog"
 required-features = ["native", "test-support"]
+
+[[test]]
+name = "live"
+required-features = ["native"]

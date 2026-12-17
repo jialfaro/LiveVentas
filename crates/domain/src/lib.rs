@@ -2,6 +2,7 @@
 pub mod catalog;
 pub mod customers;
 pub mod inventory;
+pub mod sales;
 
 pub use uuid::Uuid;
 

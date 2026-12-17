@@ -80,14 +80,16 @@ pub async fn fetch(mut req: Request, env: Env, ctx: Context) -> worker::Result<R
         })?
     } else {
         let path = req.path();
-        let result = if matches!(
-            path.split('/').nth(4),
-            Some("products" | "variants" | "customers")
-        ) && path.starts_with("/v1/tenants/")
-        {
-            super::catalog::handle(&mut req, &env, &ctx, request_id).await
-        } else if path.starts_with("/v1/tenants") {
-            super::tenants::handle(&mut req, &env, &ctx, request_id).await
+        let result = if path == "/v1/tenants" || path.starts_with("/v1/tenants/") {
+            match path.split('/').nth(4) {
+                Some("products" | "variants" | "customers") => {
+                    super::catalog::handle(&mut req, &env, &ctx, request_id).await
+                }
+                Some("live-sessions") => {
+                    super::live::handle(&mut req, &env, &ctx, request_id).await
+                }
+                _ => super::tenants::handle(&mut req, &env, &ctx, request_id).await,
+            }
         } else {
             super::auth::handle(&mut req, &env, request_id).await
         };

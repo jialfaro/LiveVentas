@@ -1,5 +1,5 @@
 //! Reproducibilidad sobre otro stack local nuevo; nunca reset del stack existente.
-use super::postgres::execute;
+use super::postgres::{execute, MIGRATIONS};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+
+pub(crate) const API_PORT: u16 = 54341;
 
 struct Stack {
     cli: PathBuf,
@@ -79,7 +81,7 @@ impl Drop for Stack {
 }
 
 pub fn verify(root: &Path) -> Result<(), String> {
-    for port in [54331, 54332, 54334] {
+    for port in [API_PORT, 54332, 54334] {
         drop(
             std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
                 .map_err(|_| format!("Puerto {port} ocupado; no se tocará el proceso"))?,
@@ -101,7 +103,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
     let config = fs::read_to_string(root.join("supabase/config.jsonc"))
         .map_err(|_| "Leer config")?
         .replace("liveventas-foundation-local", &project)
-        .replace("54321", "54331")
+        .replace("54321", &API_PORT.to_string())
         .replace("54322", "54332")
         .replace("54320", "54330")
         .replace("54324", "54334");
@@ -113,11 +115,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
     .map_err(|_| "Copiar plantilla declarativa")?;
     fs::create_dir(directory.join("supabase/migrations"))
         .map_err(|_| "Crear directorio de migraciones de prueba")?;
-    for migration in [
-        "202612160001_foundation.sql",
-        "202612160002_tenancy_capacity.sql",
-        "202612170001_catalog.sql",
-    ] {
+    for &(_, migration) in MIGRATIONS {
         fs::copy(
             root.join("supabase/migrations").join(migration),
             directory.join("supabase/migrations").join(migration),
@@ -129,7 +127,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
         directory,
         project,
     };
-    println!("Stack nuevo {}: puertos 54331/54332/54334, misma red solo loopback. Se conservarán volúmenes al parar.",stack.project);
+    println!("Stack nuevo {}: puertos {API_PORT}/54332/54334, misma red solo loopback. Se conservarán volúmenes al parar.",stack.project);
     execute(
         stack.cli.to_str().ok_or("Ruta CLI")?,
         &[
@@ -219,11 +217,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
     if stack.sql("SHOW ssl;\n")?.trim() != "on" {
         return Err("TLS no activo en stack nuevo".into());
     }
-    for (version, name) in [
-        ("202612160001", "202612160001_foundation.sql"),
-        ("202612160002", "202612160002_tenancy_capacity.sql"),
-        ("202612170001", "202612170001_catalog.sql"),
-    ] {
+    for &(version, name) in MIGRATIONS {
         let ddl = fs::read_to_string(root.join("supabase/migrations").join(name))
             .map_err(|_| "Leer migración")?;
         let digest = Sha256::digest(ddl.as_bytes())
@@ -261,6 +255,8 @@ pub fn verify(root: &Path) -> Result<(), String> {
             "onboarding",
             "--test",
             "catalog",
+            "--test",
+            "live",
         ],
     )?;
     let result = stack.cargo(root, &["xtask", "test-auth"]);
@@ -269,6 +265,6 @@ pub fn verify(root: &Path) -> Result<(), String> {
     result?;
     restore?;
     stack.stop()?;
-    println!("Arranque DB/Auth vacío + tres migraciones + RLS/onboarding/catalog + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido, volúmenes conservados; stack habitual intacto.");
+    println!("Arranque DB/Auth vacío + migraciones + RLS/onboarding/catalog/live + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido y volúmenes conservados.");
     Ok(())
 }

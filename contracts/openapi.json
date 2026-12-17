@@ -3,7 +3,7 @@
   "info": {
     "title": "LiveVentas",
     "version": "0.2.0",
-    "description": "Auth BFF, tiendas, catálogo, inventario y clientes. JSON estricto hasta 4096 bytes. Rutas privadas del mismo origen HTTPS con respuestas no-store."
+    "description": "Auth BFF, tiendas, catálogo, inventario, clientes y transmisiones. JSON estricto hasta 4096 bytes. Rutas privadas del mismo origen HTTPS con respuestas no-store."
   },
   "servers": [
     {
@@ -1524,6 +1524,223 @@
           }
         ]
       }
+    },
+    "/tenants/{tenantId}/live-sessions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "listLiveSessions",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transmisiones de la tienda. El filtro open permite consultar abiertas o cerradas. Si se omite, devuelve ambos estados.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogLimit"
+          },
+          {
+            "$ref": "#/components/parameters/catalogCursor"
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "startLiveSession",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OWNER o SELLER activo. Inicia una transmisión y conserva el resultado original en reintentos.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartLiveRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/tenants/{tenantId}/live-sessions/{liveId}/close": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/liveIdPath"
+        }
+      ],
+      "post": {
+        "operationId": "closeLiveSession",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OWNER o SELLER activo. Cierra una transmisión abierta. Otro cierre con distinta clave devuelve 409.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseLiveRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2198,6 +2415,106 @@
             "pattern": "^[A-Za-z0-9_-]{22}$"
           }
         }
+      },
+      "StartLiveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "channel",
+          "label"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "TIKTOK",
+              "INSTAGRAM",
+              "WHATSAPP"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Nombre de la transmisión tras quitar espacios de los extremos."
+          }
+        }
+      },
+      "CloseLiveRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "LiveResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "channel",
+          "label",
+          "started_by",
+          "started_at",
+          "closed_by",
+          "closed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "TIKTOK",
+              "INSTAGRAM",
+              "WHATSAPP"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Nombre de la transmisión tras quitar espacios de los extremos."
+          },
+          "started_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closed_by": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "LiveList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LiveResponse"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]{22}$"
+          }
+        }
       }
     },
     "responses": {
@@ -2359,6 +2676,15 @@
       },
       "variantIdPath": {
         "name": "variantId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "liveIdPath": {
+        "name": "liveId",
         "in": "path",
         "required": true,
         "schema": {

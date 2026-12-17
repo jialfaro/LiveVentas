@@ -82,7 +82,10 @@ pub fn prepare(root: &Path) -> Result<(), String> {
         .replace("@API_PATH@", &path(&root.join("apps/api/build/index.js"))?)
         .replace("@ASSETS_PATH@", &path(&root.join("apps/web/dist"))?);
     let config = if port == "54332" {
-        config.replace("http://127.0.0.1:54321", "http://127.0.0.1:54331")
+        config.replace(
+            "http://127.0.0.1:54321",
+            &format!("http://127.0.0.1:{}", super::clean::API_PORT),
+        )
     } else {
         config
     };
@@ -134,7 +137,7 @@ pub fn test(root: &Path) -> Result<(), String> {
     let key = config["JWT_SECRET"]
         .as_str()
         .ok_or("Secreto JWT local de pruebas ausente")?;
-    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test catalog --test catalog_e2e --test e2e (solo local)");
+    println!("cargo test --locked -p liveventas-foundation-tests --test auth --test tenancy --test catalog --test catalog_e2e --test e2e --test live (solo local)");
     let result = std::process::Command::new("cargo")
         .args([
             "test",
@@ -151,6 +154,8 @@ pub fn test(root: &Path) -> Result<(), String> {
             "catalog_e2e",
             "--test",
             "e2e",
+            "--test",
+            "live",
             "--",
             "--nocapture",
         ])

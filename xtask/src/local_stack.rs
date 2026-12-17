@@ -51,7 +51,11 @@ pub fn start(root: &Path, workdir: Option<&Path>) -> Result<(), String> {
         return Err(format!(
             "Supabase local no inició ({}): {}",
             output.status,
-            start_diagnostic(&String::from_utf8_lossy(&output.stderr))
+            start_diagnostic(&format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            ))
         ));
     }
     println!("Supabase local iniciado; variables y claves omitidas.");
