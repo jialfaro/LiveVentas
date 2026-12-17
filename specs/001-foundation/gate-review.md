@@ -3,14 +3,25 @@
 Fecha: 2026-12-16. Entrega funcional base: 7cda272. Alcance: fundamentos 001,
 Rust Full Stack y desarrollo local. Esta revisión no autoriza piloto ni despliegue.
 
-**Estado: revisión local aprobada; gate pendiente de CI Linux completa.**
+**Actualización 17-12-2026: gate funcional local aceptado para continuar con 002;
+CI Linux completa pendiente.**
+
+El propietario indicó: «el CI no ejecuta por el momento por un tema de dinero
+que mañana se estará actualizando continuemos». Se continúa el desarrollo local
+con la evidencia ejecutada de A/B, login y creación de tienda que exige el gate
+de `spec.md`. La condición adicional de esperar Linux en esta revisión queda
+diferida por esa instrucción. No se modifica la constitución, el requisito de CI,
+los ADR, la especificación ni el gate previo a piloto. No es aprobación de CI ni
+permiso de despliegue. No se reintenta Actions hasta que confirme el desbloqueo.
+
 Main contiene la entrega con autorización explícita. El intento 3 sí ejecuta jobs:
 native y wasm pasaron, y postgres-local detectó un fallo de primer arranque. La
 corrección 64eb8ce pasa la prueba limpia local, pero GitHub bloqueó el nuevo run
 49981716978 antes de ejecutar pasos. [Evidencia Linux](ci-linux.md): queda pendiente
 validar PostgreSQL en el commit corregido. No se reintenta el commit anterior.
 Los apartados siguientes conservan el registro de la integración y bloqueo inicial.
-No se inició 002 ni se modificó la facturación.
+Hasta esa revisión no se había iniciado 002. La continuación local de 002 se
+registra en su propio plan; no se modificó la facturación.
 
 ## Evidencia local
 
@@ -77,8 +88,9 @@ logs privados ni se modificaron planes, tarjetas o presupuestos. No se reintenta
 CI hasta que el propietario confirme el desbloqueo. La autorización de CI gratuito
 persiste; no incluye resolver cobros o contratar servicios.
 
-**CI Linux no validada.** El gate queda abierto hasta una ejecución real aprobada;
-no se declara verde por resultados del Mac y no se inicia 002. Tras resolver el
+**CI Linux no validada.** La exigencia de esperar CI antes de 002 que se registró
+inicialmente queda diferida según la actualización del propietario al inicio de
+este documento. No se declara verde por resultados del Mac. Tras resolver el
 bloqueo, ejecutar una vez `gh workflow run ci.yml --repo jialfaro/LiveVentas --ref main`,
 inspeccionar los tres jobs y corregir cualquier fallo técnico que entonces aparezca.
 

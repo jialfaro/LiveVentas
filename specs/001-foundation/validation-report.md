@@ -1,5 +1,14 @@
 # Validaciones reales y cierre de preparación — 001
 
+## Continuación local — decisión 2026-12-17
+
+El propietario indicó continuar mientras resuelve la facturación de Actions.
+El gate funcional original (A/B, login y creación de tienda) está probado
+localmente y permite desarrollar 002. CI Linux sigue pendiente, sin aprobar ni
+reintentar: [decisión y límites](gate-review.md). Sin despliegue ni cambios cloud.
+Los estados «gate abierto / 002 sin iniciar» de las entradas inferiores describen
+el momento de esas entradas, anterior a esta decisión.
+
 ## CI Linux — actualización 2026-12-17
 
 [Evidencia y corrección](ci-linux.md): intento 3 ejecuta jobs; native pasa,

@@ -52,7 +52,8 @@ el diagnóstico conserva la categoría sin exponer la credencial.
 
 El stack nuevo quedó detenido con sus volúmenes conservados; se restauró la
 configuración dev del habitual. Sin reset/no-backup ni alteración de datos reales.
-El cambio queda pendiente de una nueva ejecución Linux antes de cerrar gate 001.
+El cambio queda pendiente de una nueva ejecución Linux; el gate funcional local
+y la decisión de continuar se distinguen de esta validación remota pendiente.
 
 Archivos: supabase/config.jsonc, workflow CI, xtask/src/{local_stack,clean,main}.rs
 y guías de arranque. Migraciones 1/2 conservan los hashes de session-t004.md.
@@ -75,7 +76,10 @@ intento anterior. No se modificaron planes, tarjetas, presupuestos ni proveedore
 | 49977716577 intento 3 / 2ae462a | success | success | fallo técnico en start; suites DB no ejecutadas |
 | 49981716978 / 64eb8ce | bloqueado antes de pasos | bloqueado antes de pasos | bloqueado antes de pasos |
 
-Gate 001 permanece abierto y 002 sin iniciar. Cuando GitHub permita nuevos jobs,
+El 17-12-2026 el propietario indicó continuar mientras resuelve la facturación.
+Se acepta el gate funcional local de 001 para desarrollar 002, con CI Linux
+pendiente según [revisión actualizada](gate-review.md). No se marca CI aprobada
+ni se autoriza piloto. Cuando GitHub permita nuevos jobs,
 reanudar **49981716978** o ejecutar workflow_dispatch en main actualizado; no
 repetir el commit 2ae462a, que conserva el arranque anterior. Revisar primero
 start-local-stack y después todas las suites DB/HTTPS/E2E. No se reintenta mientras
