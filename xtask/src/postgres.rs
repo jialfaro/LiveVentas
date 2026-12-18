@@ -21,6 +21,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("202612180004", "202612180004_variant_price_changes.sql"),
     ("202612180005", "202612180005_subscription_periods.sql"),
     ("202612180006", "202612180006_order_quota_calendar.sql"),
+    ("202612180007", "202612180007_operator.sql"),
 ];
 
 pub(crate) fn execute(program: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
@@ -72,6 +73,63 @@ fn sql(query: &str) -> Result<String, String> {
         ],
         Some(query),
     )
+}
+
+pub(crate) const APP_ROLES: &[(&str, &str)] = &[
+    ("liveventas_runtime", "runtime.password"),
+    ("liveventas_operator", "operator.password"),
+];
+
+pub(crate) fn app_password(root: &Path, file: &str) -> Result<String, String> {
+    let value = fs::read_to_string(root.join(".tools/postgres-tls").join(file))
+        .map_err(|_| "Ejecutar migrate-foundation primero")?;
+    if !valid_password(&value) {
+        return Err("Credencial local inválida; no se imprime".into());
+    }
+    Ok(value)
+}
+
+fn valid_password(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub fn operator_access(
+    root: &Path,
+    action: Option<String>,
+    user: Option<String>,
+) -> Result<(), String> {
+    let status = match action.as_deref() {
+        Some("grant") => "ACTIVE",
+        Some("revoke") => "INACTIVE",
+        _ => return Err("Uso: cargo xtask operator-access grant|revoke UUID".into()),
+    };
+    let user = user
+        .ok_or("Indica el UUID del usuario sintético")?
+        .to_ascii_lowercase();
+    if user.len() != 36
+        || !user.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+    {
+        return Err("UUID inválido".into());
+    }
+    super::local_stack::check(root)?;
+    let access = include_str!("../sql/operator_access.sql");
+    let count = sql(&format!(
+        "BEGIN;\n\\set operator_user {user}\n\\set operator_status {status}\n{access}\nCOMMIT;\n"
+    ))?;
+    if count.lines().any(|line| line == "1") {
+        println!("Acceso de operador local actualizado y auditado.");
+    } else {
+        println!(
+            "Cero cambios. Comprueba el estado y que el correo confirmado sea de example.test."
+        );
+    }
+    Ok(())
 }
 
 pub fn prepare(root: &Path) -> Result<(), String> {
@@ -377,20 +435,6 @@ pub fn migrate(root: &Path) -> Result<(), String> {
         let ddl = fs::read_to_string(file).map_err(|_| "No se pudo leer migración")?;
         sql(&format!("BEGIN;\n{ddl}\nINSERT INTO liveventas_private.migration_log VALUES ('202612160001','{hash}');\nCOMMIT;\n"))?;
     }
-    let password_file = root.join(".tools/postgres-tls/runtime.password");
-    if !password_file.exists() {
-        let password = execute("openssl", &["rand", "-hex", "32"], None)?;
-        let password = password.trim();
-        if password.len() != 64 || !password.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err("Clave local inválida".into());
-        }
-        sql(&format!(
-            "ALTER ROLE liveventas_runtime LOGIN PASSWORD '{password}';\n"
-        ))?;
-        fs::write(&password_file, password).map_err(|_| "Escritura clave local")?;
-        fs::set_permissions(&password_file, fs::Permissions::from_mode(0o600))
-            .map_err(|_| "Permisos clave local")?;
-    }
     let collision = sql("SELECT count(*) FROM auth.users WHERE id IN ('10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000004') AND coalesce(raw_app_meta_data->>'liveventas_fixture','false')<>'true';\n")?;
     if collision.trim() != "0" {
         return Err("IDs de fixtures ya ocupados por usuarios no marcados como sintéticos".into());
@@ -415,6 +459,26 @@ pub fn migrate(root: &Path) -> Result<(), String> {
             return Err(format!(
                 "Migración {version} aplicada difiere; no se sobrescribe"
             ));
+        }
+    }
+    for &(role, file) in APP_ROLES {
+        let path = root.join(".tools/postgres-tls").join(file);
+        if !path.exists() {
+            let password = execute("openssl", &["rand", "-hex", "32"], None)?;
+            let password = password.trim();
+            if !valid_password(password) {
+                return Err("Clave local inválida".into());
+            }
+            sql(&format!("ALTER ROLE {role} LOGIN PASSWORD '{password}';\n"))?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|_| "Abrir archivo de clave local")?;
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|_| "Permisos clave local")?;
+            file.write_all(password.as_bytes())
+                .map_err(|_| "Escritura clave local")?;
         }
     }
     println!(
@@ -689,6 +753,36 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
                 "public",
                 404,
             ),
+            (
+                "/rest/v1/operator_memberships?select=user_id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/operator_memberships?select=user_id",
+                "public",
+                404,
+            ),
+            (
+                "/rest/v1/operator_membership_events?select=id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/operator_membership_events?select=id",
+                "public",
+                404,
+            ),
+            (
+                "/rest/v1/operator_subscription_activations?select=tenant_id",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/operator_subscription_activations?select=tenant_id",
+                "public",
+                404,
+            ),
         ] {
             // Headers por stdin: tokens y claves no aparecen en argv ni logs.
             let input=format!("url = \"http://127.0.0.1:54321{path}\"\nheader = \"apikey: {key}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"Accept-Profile: {profile}\"\n");
@@ -763,7 +857,7 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    println!("OK Data API: JWT A/B válidos en Auth; 27 tablas y una vista privadas, ausentes de public, sin sesión/token falso denegados.");
+    println!("OK Data API: JWT A/B válidos en Auth; 30 tablas y una vista privadas, ausentes de public, sin sesión/token falso denegados.");
     println!("No se ejecutó login/BFF ni se almacenaron/imprimieron tokens o claves.");
     Ok(())
 }

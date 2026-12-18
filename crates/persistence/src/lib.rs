@@ -1,6 +1,8 @@
 //! Adaptador PostgreSQL. El llamador valida Auth antes de fijar identidad.
+mod billing;
 pub mod catalog;
 pub mod live;
+pub mod operator;
 mod reservations;
 pub mod sales;
 mod stock;

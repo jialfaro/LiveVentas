@@ -106,3 +106,48 @@ y CI Linux queda pendiente.
   privadas 27 tablas y una vista. Pasaron el test de dominio de cuotas, las
   dos pruebas OpenAPI, Clippy de persistencia, API Wasm y pruebas HTTPS,
   formato y guardas de repositorio. CI Linux queda pendiente.
+
+## Probar la autorización de operador
+
+Con Supabase local y una cuenta sintética confirmada de `example.test`, copiar
+el `user_id` devuelto por `GET /v1/auth/session` en la sesión de esa cuenta.
+El comando local usa acceso controlado a PostgreSQL. Cada cambio registra
+el UUID, el estado, el actor PostgreSQL y el instante.
+
+```bash
+cargo xtask migrate-foundation
+cargo xtask prepare-auth
+cargo xtask operator-access grant <uuid-de-usuario-sintetico>
+cargo xtask test-auth
+cargo xtask operator-access revoke <uuid-de-usuario-sintetico>
+```
+
+En local, un operador activo puede consultar el [contrato de operador](contracts/README.md)
+mediante la API HTTPS. La suite crea y revoca sus propias cuentas sintéticas.
+La consola Leptos y la verificación de MFA se implementarán en T012-B. Mientras
+tanto, la compilación de producción devuelve 503 en las rutas de operador.
+
+## Evidencia de T012-A
+
+- `cargo xtask verify-clean-foundation` pasó en `liveventas-clean-ef7283ae`
+  con 48 pruebas PostgreSQL, HTTPS local y Chrome en escritorio y móvil.
+  La prueba PostgreSQL verificó el aislamiento de la credencial de operador,
+  el bloqueo de acceso a datos comerciales, la limpieza de identidad al
+  reutilizar una conexión y el rollback del período si falla su auditoría.
+- HTTPS verificó acceso denegado a OWNER y SELLER, CSRF, confirmación explícita
+  de abono externo y activaciones PRO y BUSINESS. Dos solicitudes simultáneas
+  con la misma clave devolvieron el mismo período. Cambiar el plan con la misma
+  clave devolvió 409. Se verificaron ambas paginaciones y el rechazo de consultas
+  y reintentos después de revocar el acceso.
+- `cargo xtask operator-access` produjo dos eventos al conceder y revocar
+  acceso a un usuario sintético del stack habitual. Repetir ambos comandos
+  conservó los dos eventos y la membresía quedó inactiva.
+- Dos ejecuciones de `cargo xtask migrate-foundation` verificaron las 13
+  migraciones. La SHA-256 de `202612180007_operator.sql` es
+  `b5b153bcfccaa8ab6ac236609608433cf3bff9213b43334d8095d584ebe4dbd9`.
+  `cargo xtask test-db-constraints` y `cargo xtask test-data-api` pasaron.
+  La Data API mantiene privadas 30 tablas y una vista. También pasaron las
+  pruebas OpenAPI y Clippy de persistencia, Worker Wasm, pruebas HTTPS y xtask.
+- `cargo xtask build-foundation` y `cargo xtask test-http` pasaron.
+  Wrangler local confirmó 503 al listar tiendas o solicitar una activación
+  con el Worker compilado para producción. CI Linux queda pendiente.

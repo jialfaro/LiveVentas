@@ -132,6 +132,15 @@ fn validate_public_contract(url: &str, method: &str, request: Option<&Value>, re
         }
     } else if path == "/v1/tenants" && method == "GET" {
         serde_json::from_value::<TenantList>(reply.body.clone()).is_ok()
+    } else if path == "/v1/operator/tenants" {
+        serde_json::from_value::<operator::OperatorTenantList>(reply.body.clone()).is_ok()
+    } else if path.starts_with("/v1/operator/") {
+        if method == "GET" {
+            serde_json::from_value::<operator::SubscriptionPeriodList>(reply.body.clone()).is_ok()
+        } else {
+            serde_json::from_value::<operator::SubscriptionPeriodResponse>(reply.body.clone())
+                .is_ok()
+        }
     } else if path.ends_with("/subscription") {
         if url
             .query_pairs()
@@ -471,12 +480,31 @@ pub fn fixture_subscription_period(tenant: uuid::Uuid, expired: bool) {
     assert_eq!(synthetic_fixture_query(&sql).trim(), "1");
 }
 
+#[allow(dead_code)] // Solo se usa en la suite de operador.
+pub fn fixture_operator(user: uuid::Uuid, status: &str) {
+    assert!(matches!(status, "ACTIVE" | "INACTIVE"));
+    let sql = include_str!("../../../../xtask/sql/operator_access.sql");
+    let output = synthetic_fixture_query(&format!(
+        "BEGIN;\n\\set operator_user {user}\n\\set operator_status {status}\n{sql}\nCOMMIT;\n"
+    ));
+    assert!(output.lines().any(|line| line == "1"));
+}
+
 fn synthetic_fixture_query(sql: &str) -> String {
     let container = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER")
         .unwrap_or_else(|_| "supabase_db_liveventas-foundation-local".into());
-    let output = Command::new("docker")
+    assert!(
+        container == "supabase_db_liveventas-foundation-local"
+            || container
+                .strip_prefix("supabase_db_liveventas-clean-")
+                .is_some_and(
+                    |suffix| suffix.len() == 8 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+                )
+    );
+    let mut child = Command::new("docker")
         .args([
             "exec",
+            "-i",
             &container,
             "psql",
             "-U",
@@ -487,11 +515,19 @@ fn synthetic_fixture_query(sql: &str) -> String {
             "-At",
             "-v",
             "ON_ERROR_STOP=1",
-            "-c",
-            sql,
         ])
-        .output()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(sql.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
     assert!(
         output.status.success(),
         "Consulta de fixture sintética falló"

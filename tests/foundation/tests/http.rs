@@ -12,6 +12,13 @@ fn json_api_and_spa_share_origin_without_html_api_fallback() {
         ("GET", "/v1/", true, 404),
         ("GET", "/v1/missing", false, 404),
         ("GET", "/v1/missing", true, 404),
+        ("GET", "/v1/operator/tenants", true, 503),
+        (
+            "POST",
+            "/v1/operator/tenants/20000000-0000-4000-8000-000000000001/subscriptions",
+            false,
+            503,
+        ),
         ("GET", "/", true, 200),
         ("GET", "/fundamentos", true, 200),
         ("GET", "/login", true, 200),
@@ -96,10 +103,10 @@ fn json_api_and_spa_share_origin_without_html_api_fallback() {
                 assert_eq!(error.request_id, request_id);
                 assert_eq!(
                     error.code,
-                    if status == 405 {
-                        ErrorCode::MethodNotAllowed
-                    } else {
-                        ErrorCode::NotFound
+                    match status {
+                        405 => ErrorCode::MethodNotAllowed,
+                        503 => ErrorCode::Unavailable,
+                        _ => ErrorCode::NotFound,
                     }
                 );
             }

@@ -8,9 +8,13 @@ fn allowed_methods(path: &str) -> Option<&'static str> {
         "/v1/auth/signup" | "/v1/auth/confirm" | "/v1/auth/login" | "/v1/auth/refresh"
         | "/v1/auth/logout" => "POST",
         "/v1/tenants" => "GET, POST",
+        "/v1/operator/tenants" => "GET",
         _ => {
             let parts: Vec<_> = path.split('/').collect();
             match parts.as_slice() {
+                ["", "v1", "operator", "tenants", id, "subscriptions"] if !id.is_empty() => {
+                    "GET, POST"
+                }
                 ["", "v1", "tenants", id] if !id.is_empty() => "GET",
                 ["", "v1", "tenants", id, "subscription"] if !id.is_empty() => "GET",
                 ["", "v1", "tenants", id, "memberships"] if !id.is_empty() => "POST",
@@ -87,6 +91,8 @@ mod catalog;
 mod http;
 #[cfg(all(feature = "worker", target_arch = "wasm32"))]
 mod live;
+#[cfg(all(feature = "worker", target_arch = "wasm32"))]
+mod operator;
 #[cfg(all(feature = "worker", target_arch = "wasm32"))]
 mod sales;
 #[cfg(all(feature = "worker", target_arch = "wasm32"))]

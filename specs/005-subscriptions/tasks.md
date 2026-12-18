@@ -12,7 +12,7 @@ de 004. Se marcan tras ejecutar su evidencia.
 
 ## T012 — Operación de plataforma
 
-- [ ] T012-A Añadir autorización independiente y API de metadatos de tiendas, historial y activación manual idempotente y auditada. Probar escalación y revocación.
+- [x] T012-A Añadir autorización independiente y API de metadatos de tiendas, historial y activación manual idempotente y auditada. Probar escalación y revocación.
 - [ ] T012-B Implementar `/admin` en Leptos y verificar el recorrido desde sesión a activación. Verificar el requisito de MFA antes del piloto.
 
 ## T013 — Gate de piloto

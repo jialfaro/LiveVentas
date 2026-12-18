@@ -50,3 +50,7 @@ required-features = ["native"]
 [[test]]
 name = "sales"
 required-features = ["native"]
+
+[[test]]
+name = "operator"
+required-features = ["native"]

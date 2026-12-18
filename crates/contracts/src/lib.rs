@@ -1,6 +1,7 @@
 //! DTO públicos de /v1. Sin entidades, credenciales ni roles privilegiados.
 pub mod catalog;
 pub mod live;
+pub mod operator;
 pub mod reservations;
 pub mod sales;
 use serde::{Deserialize, Serialize};

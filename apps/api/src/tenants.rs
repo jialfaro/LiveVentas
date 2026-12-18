@@ -8,7 +8,10 @@ use liveventas_contracts::{
     AddSellerRequest, CreateTenantRequest, ErrorCode, MemberResponse, QuotaUsageResponse,
     SubscriptionResponse, SubscriptionUsageResponse, TenantList, TenantResponse,
 };
-use liveventas_domain::{billing::QuotaUsage, Tenant, Uuid};
+use liveventas_domain::{
+    billing::{QuotaUsage, SubscriptionUsage},
+    Tenant, Uuid,
+};
 use liveventas_persistence::tenancy::PgTenancy;
 use worker::{Context, Env, Method, Request, Response};
 
@@ -70,6 +73,17 @@ fn usage_dto(quota: QuotaUsage) -> QuotaUsageResponse {
         remaining: quota.remaining(),
     }
 }
+pub(crate) fn subscription_dto(usage: SubscriptionUsage) -> SubscriptionUsageResponse {
+    SubscriptionUsageResponse {
+        tenant_id: usage.tenant_id,
+        plan_code: usage.plan_code,
+        price_minor: usage.price_minor,
+        order_month_start: usage.order_month_start,
+        variants: usage_dto(usage.variants),
+        orders: usage_dto(usage.orders),
+        members: usage_dto(usage.members),
+    }
+}
 pub(crate) fn key(req: &Request) -> AppResult<Uuid> {
     Uuid::parse_str(
         &req.headers()
@@ -105,36 +119,41 @@ pub(crate) async fn connect(
     env: &Env,
     ctx: &Context,
 ) -> AppResult<liveventas_persistence::PgClient> {
-    let (config, host, port) = if cfg!(feature = "local-development") {
-        let config: liveventas_persistence::PgConfig = env
-            .secret("DATABASE_URL")?
-            .to_string()
-            .parse()
-            .map_err(|_| Failure::unavailable())?;
-        let host = config
-            .get_hosts()
-            .first()
-            .ok_or_else(Failure::unavailable)?;
-        let host = match host {
-            liveventas_persistence::PgHost::Tcp(host) if host == "127.0.0.1" => host.clone(),
-            _ => return Err(Failure::unavailable()),
-        };
-        let port = config.get_ports().first().copied().unwrap_or(5432);
-        if ![54322, 54332].contains(&port) {
-            return Err(Failure::unavailable());
-        }
-        (config, host, port)
-    } else {
-        let binding = env.hyperdrive("HYPERDRIVE")?;
-        (
-            binding
-                .connection_string()
-                .parse()
-                .map_err(|_| Failure::unavailable())?,
-            binding.host(),
-            binding.port(),
-        )
+    if cfg!(feature = "local-development") {
+        return connect_local(env, ctx, "DATABASE_URL", "liveventas_runtime").await;
+    }
+    let binding = env.hyperdrive("HYPERDRIVE")?;
+    let config = binding
+        .connection_string()
+        .parse()
+        .map_err(|_| Failure::unavailable())?;
+    liveventas_persistence::connect_worker_tls(config, &binding.host(), binding.port(), ctx)
+        .await
+        .map_err(|_| Failure::unavailable())
+}
+
+pub(crate) async fn connect_local(
+    env: &Env,
+    ctx: &Context,
+    secret: &str,
+    role: &str,
+) -> AppResult<liveventas_persistence::PgClient> {
+    let config: liveventas_persistence::PgConfig = env
+        .secret(secret)?
+        .to_string()
+        .parse()
+        .map_err(|_| Failure::unavailable())?;
+    let [liveventas_persistence::PgHost::Tcp(host)] = config.get_hosts() else {
+        return Err(Failure::unavailable());
     };
+    let [port] = config.get_ports() else {
+        return Err(Failure::unavailable());
+    };
+    if host != "127.0.0.1" || ![54322, 54332].contains(port) || config.get_user() != Some(role) {
+        return Err(Failure::unavailable());
+    }
+    let host = host.clone();
+    let port = *port;
     liveventas_persistence::connect_worker_tls(config, &host, port, ctx)
         .await
         .map_err(|_| Failure::unavailable())
@@ -221,18 +240,7 @@ pub async fn handle(
                 if key == "include" && value == "usage" && query.next().is_none() =>
             {
                 let usage = store.subscription_usage(user, tenant).await?;
-                return json(
-                    &SubscriptionUsageResponse {
-                        tenant_id: usage.tenant_id,
-                        plan_code: usage.plan_code,
-                        price_minor: usage.price_minor,
-                        order_month_start: usage.order_month_start,
-                        variants: usage_dto(usage.variants),
-                        orders: usage_dto(usage.orders),
-                        members: usage_dto(usage.members),
-                    },
-                    200,
-                );
+                return json(&subscription_dto(usage), 200);
             }
             _ => return Err(Failure::invalid()),
         }

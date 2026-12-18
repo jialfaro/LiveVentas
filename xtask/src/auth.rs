@@ -36,12 +36,11 @@ pub fn prepare(root: &Path) -> Result<(), String> {
             .map_err(|_| "Permisos secreto local")?;
     }
     let secret = fs::read_to_string(secret_file).map_err(|_| "Leer CSRF local")?;
-    let password = fs::read_to_string(root.join(".tools/postgres-tls/runtime.password"))
-        .map_err(|_| "Ejecutar migrate-foundation primero")?;
-    for value in [secret.trim(), password.trim()] {
-        if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("Credencial local inválida; no se imprime".into());
-        }
+    let password = super::postgres::app_password(root, "runtime.password")?;
+    let operator_password = super::postgres::app_password(root, "operator.password")?;
+    let secret = secret.trim();
+    if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Credencial local inválida; no se imprime".into());
     }
     for file in ["ca.crt", "server.crt", "server.key"] {
         if !root.join(".tools/postgres-tls").join(file).is_file() {
@@ -57,7 +56,11 @@ pub fn prepare(root: &Path) -> Result<(), String> {
     if !["54322", "54332"].contains(&port.as_str()) {
         return Err("Puerto DB local de prueba inválido".into());
     }
-    let vars = format!("CSRF_SECRET=\"{}\"\nSUPABASE_PUBLISHABLE_KEY=\"{key}\"\nDATABASE_URL=\"postgresql://liveventas_runtime:{}@127.0.0.1:{port}/postgres?sslmode=require\"\n", secret.trim(), password.trim());
+    let vars = format!(
+        "CSRF_SECRET=\"{secret}\"\nSUPABASE_PUBLISHABLE_KEY=\"{key}\"\n\
+         DATABASE_URL=\"postgresql://liveventas_runtime:{password}@127.0.0.1:{port}/postgres?sslmode=require\"\n\
+         OPERATOR_DATABASE_URL=\"postgresql://liveventas_operator:{operator_password}@127.0.0.1:{port}/postgres?sslmode=require\"\n"
+    );
     let vars_file = dir.join(".dev.vars");
     // Permisos antes de escribir cualquier credencial.
     let file = fs::OpenOptions::new()
@@ -158,6 +161,10 @@ pub fn test(root: &Path) -> Result<(), String> {
             jwt_secret,
             &["auth", "tenancy", "catalog", "catalog_e2e", "e2e", "live"],
         )?;
+    }
+    {
+        let _worker = start_worker("operator")?;
+        test_https(root, jwt_secret, &["operator"])?;
     }
     // Wrangler conserva los contadores en disco entre arranques. Cada grupo
     // usa un directorio propio y aplica el mismo límite a la IP loopback.

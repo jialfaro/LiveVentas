@@ -18,8 +18,15 @@ los pedidos previos. PostgreSQL y HTTPS ya verificaron la transición.
 T011-C verificó la concurrencia por el último cupo de variantes, pedidos y
 miembros. El alta del pedido y su cupo usan el mismo instante de PostgreSQL
 para el corte mensual en Lima. En HTTPS, una tienda al límite de FREE pudo
-operar sobre sus pedidos y reservas existentes. El siguiente incremento es
-T012-A, que incorpora la autorización independiente y la API de operador.
+operar sobre sus pedidos y reservas existentes.
+
+## Operación de plataforma
+
+T012-A implementa la autorización independiente y las rutas de operador para
+consultar tiendas, revisar períodos y activar PRO o BUSINESS con auditoría.
+La activación comienza al confirmar el abono externo y dura un mes calendario
+en Lima. El incremento T012-B incorpora la consola Leptos en `/admin` y
+verifica MFA antes de habilitar las rutas de operador para el piloto.
 
 ## Contexto técnico
 

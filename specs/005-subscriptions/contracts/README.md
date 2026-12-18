@@ -7,9 +7,20 @@
   Ambas formas devuelven el plan efectivo al momento de la consulta. Al vencer
   el último período iniciado, el plan efectivo vuelve a FREE y el uso sigue
   reflejando los registros de la tienda.
-- T012 incorpora `GET /v1/operator/tenants` para metadatos paginados de
-  tiendas y `GET` y `POST /v1/operator/tenants/{tenantId}/subscriptions`
-  para el historial y la activación manual de un período. Los cuerpos se
-  definen al planificar ese incremento y se verifican con el rol separado.
+- `GET /v1/operator/tenants` lista UUID, nombre y uso del plan de cada tienda.
+  `GET /v1/operator/tenants/{tenantId}/subscriptions` lista los períodos
+  pagados de más reciente a más antiguo. Ambas rutas aceptan `limit`
+  (1 a 50, por defecto 20) y `cursor` devuelto como `next_cursor`.
+- `POST /v1/operator/tenants/{tenantId}/subscriptions` requiere sesión,
+  CSRF e `Idempotency-Key` UUID. Recibe `plan_code` (PRO o BUSINESS) y
+  `external_payment_verified: true` como constancia del operador. Activa un
+  mes calendario contado desde el instante de alta en Lima y devuelve el
+  período con su operador y UUID de solicitud. Repetir clave y plan devuelve
+  el período original. Reutilizar la clave para otro plan devuelve 409.
+- Los tres endpoints requieren una membresía activa de operador. Las
+  respuestas incluyen metadatos de tienda y suscripción. Los períodos
+  preexistentes pueden tener operador y UUID de solicitud nulos.
+  La compilación de producción responde 503 en estas rutas hasta incorporar
+  y verificar MFA en T012-B.
 
 [OpenAPI principal](../../../contracts/openapi.json).

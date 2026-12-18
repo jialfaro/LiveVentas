@@ -19,5 +19,18 @@ adquirido el bloqueo de comercio de la tienda.
 
 El período comercial es independiente del mes calendario que mide el volumen
 de pedidos. El vencimiento se aplica al consultar el plan y al usar una cuota
-sin reescribir el historial ni reiniciar los contadores. T012 añadirá el alta
-auditada de períodos, vinculada al operador que verifica el abono externo.
+sin reescribir el historial ni reiniciar los contadores.
+
+## Operación de plataforma
+
+- `operator_memberships` guarda el rol global y su estado por usuario.
+  `operator_membership_events` registra altas y revocaciones aplicadas con
+  acceso local controlado, junto con el actor PostgreSQL y la fecha.
+- `operator_subscription_activations` vincula de forma inmutable cada
+  activación con su tienda y período, el operador verificado, la solicitud
+  y la clave de reintento. El alta del período y su auditoría se confirman
+  juntas bajo el bloqueo de comercio.
+- `liveventas_operator` consulta las columnas necesarias de metadatos y
+  contadores bajo RLS. La credencial comercial conserva sus políticas de
+  tienda. Los roles de aplicación carecen de escritura sobre membresías
+  de operador y su historial de acceso.

@@ -231,15 +231,10 @@ pub fn verify(root: &Path) -> Result<(), String> {
             stack.sql(&format!("BEGIN;\n{fixtures}\nCOMMIT;\n"))?;
         }
     }
-    let password = fs::read_to_string(root.join(".tools/postgres-tls/runtime.password"))
-        .map_err(|_| "Credencial runtime local ausente")?;
-    let password = password.trim();
-    if password.len() != 64 || !password.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Credencial local inválida".into());
+    for &(role, file) in super::postgres::APP_ROLES {
+        let password = super::postgres::app_password(root, file)?;
+        stack.sql(&format!("ALTER ROLE {role} LOGIN PASSWORD '{password}';\n"))?;
     }
-    stack.sql(&format!(
-        "ALTER ROLE liveventas_runtime LOGIN PASSWORD '{password}';\n"
-    ))?;
     stack.cargo(
         root,
         &[
@@ -259,6 +254,8 @@ pub fn verify(root: &Path) -> Result<(), String> {
             "live",
             "--test",
             "sales",
+            "--test",
+            "operator",
         ],
     )?;
     let result = stack.cargo(root, &["xtask", "test-auth"]);
@@ -267,6 +264,6 @@ pub fn verify(root: &Path) -> Result<(), String> {
     result?;
     restore?;
     stack.stop()?;
-    println!("Arranque DB/Auth vacío + migraciones + RLS/onboarding/catalog/live/sales + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido y volúmenes conservados.");
+    println!("Arranque DB/Auth vacío + migraciones + RLS/onboarding/catalog/live/sales/operator + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido y volúmenes conservados.");
     Ok(())
 }

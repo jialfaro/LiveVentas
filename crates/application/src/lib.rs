@@ -1,6 +1,7 @@
 //! Casos de uso y puerto transaccional; no depende del runtime ni de DTO HTTP.
 pub mod catalog;
 pub mod live;
+pub mod operator;
 pub mod reports;
 pub mod reservations;
 pub mod sales;

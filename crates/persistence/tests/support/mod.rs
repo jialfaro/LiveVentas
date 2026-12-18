@@ -12,8 +12,11 @@ pub fn user(suffix: u8) -> Uuid {
     Uuid::parse_str(&format!("10000000-0000-4000-8000-{suffix:012}")).unwrap()
 }
 pub async fn connect() -> Client {
+    connect_role("liveventas_runtime", "runtime.password").await
+}
+pub async fn connect_role(role: &str, password_file: &str) -> Client {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let password = std::fs::read_to_string(root.join(".tools/postgres-tls/runtime.password"))
+    let password = std::fs::read_to_string(root.join(".tools/postgres-tls").join(password_file))
         .expect("Migrar primero");
     let ca = std::fs::read(root.join(".tools/postgres-tls/ca.crt")).unwrap();
     let mut config = tokio_postgres::Config::new();
@@ -26,7 +29,7 @@ pub async fn connect() -> Client {
                 .unwrap(),
         )
         .dbname("postgres")
-        .user("liveventas_runtime")
+        .user(role)
         .password(password);
     liveventas_persistence::connect_native(config, &ca)
         .await

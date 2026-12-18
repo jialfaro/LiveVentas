@@ -93,6 +93,8 @@ pub async fn fetch(mut req: Request, env: Env, ctx: Context) -> worker::Result<R
                 }
                 _ => super::tenants::handle(&mut req, &env, &ctx, request_id).await,
             }
+        } else if path.starts_with("/v1/operator/") {
+            super::operator::handle(&mut req, &env, &ctx, request_id).await
         } else {
             super::auth::handle(&mut req, &env, request_id).await
         };
