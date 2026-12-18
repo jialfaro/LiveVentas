@@ -1,11 +1,15 @@
 //! Escrituras de catálogo atómicas con RLS, cuota serializada e idempotencia.
-use crate::transaction::{canonical, db, lock, read_member};
-use liveventas_application::{catalog::*, StoreError, StoreResult};
-use liveventas_domain::{
-    inventory::{InventoryBalance, InventoryError},
-    Uuid,
+use crate::{
+    reservations::reconcile_variants,
+    stock::{self, balance, Movement, StockActor},
+    transaction::{begin_commerce, canonical, db, lock, read_member},
 };
-use tokio_postgres::{types::Type, Client, Row, Transaction};
+use liveventas_application::{catalog::*, StoreError, StoreResult};
+use liveventas_domain::{inventory::InventoryError, Uuid};
+use tokio_postgres::{
+    types::{ToSql, Type},
+    Client, Row, Transaction,
+};
 
 pub struct PgCatalog<'a> {
     client: &'a mut Client,
@@ -28,10 +32,6 @@ impl<'a> PgCatalog<'a> {
 }
 fn id(row: &Row, column: &str) -> StoreResult<Uuid> {
     Uuid::parse_str(row.get::<_, &str>(column)).map_err(|_| StoreError::Unavailable)
-}
-fn balance(row: &Row) -> StoreResult<InventoryBalance> {
-    InventoryBalance::new(row.get("on_hand"), row.get("reserved"))
-        .map_err(|_| StoreError::Unavailable)
 }
 fn variant(row: &Row) -> StoreResult<VariantView> {
     Ok(VariantView {
@@ -74,12 +74,17 @@ async fn begin<'a>(
     operation: &str,
     hash: &str,
 ) -> StoreResult<(Transaction<'a>, Option<Row>)> {
-    let tx = crate::begin_identity(client, actor.user)
-        .await
-        .map_err(db)?;
-    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
-        .await
-        .map_err(db)?;
+    let tx = if operation == "ADJUST_STOCK" {
+        begin_commerce(client, actor.user, actor.tenant).await?
+    } else {
+        let tx = crate::begin_identity(client, actor.user)
+            .await
+            .map_err(db)?;
+        tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
+            .await
+            .map_err(db)?;
+        tx
+    };
     lock(
         &tx,
         &[
@@ -285,7 +290,9 @@ impl CatalogStore for PgCatalog<'_> {
         {
             return Err(StoreError::Invalid);
         }
-        let tx = read_member(self.client, user, tenant).await?;
+        let tx = begin_commerce(self.client, user, tenant).await?;
+        lock(&tx, &["catalog-capacity", &tenant.to_string()]).await?;
+        let actor = StockActor::for_read(&tx, user, tenant).await?;
         let tenant = tenant.to_string();
         let query = format!(
             "{SELECT_VARIANT}
@@ -293,19 +300,20 @@ impl CatalogStore for PgCatalog<'_> {
                AND (v.sku ILIKE $4 ESCAPE '!' OR p.name ILIKE $4 ESCAPE '!')
              ORDER BY v.id LIMIT $5"
         );
-        let rows = tx
-            .query_typed(
-                &query,
-                &[
-                    (&tenant, Type::TEXT),
-                    (&search.page.after.to_string(), Type::TEXT),
-                    (&search.active, Type::BOOL),
-                    (&search_pattern(&search.query), Type::TEXT),
-                    (&search.page.limit, Type::INT8),
-                ],
-            )
-            .await
-            .map_err(db)?;
+        let after = search.page.after.to_string();
+        let query_value = search_pattern(&search.query);
+        let params: [(&(dyn ToSql + Sync), Type); 5] = [
+            (&tenant, Type::TEXT),
+            (&after, Type::TEXT),
+            (&search.active, Type::BOOL),
+            (&query_value, Type::TEXT),
+            (&search.page.limit, Type::INT8),
+        ];
+        let mut rows = tx.query_typed(&query, &params).await.map_err(db)?;
+        let ids: Vec<String> = rows.iter().map(|row| row.get("variant_id")).collect();
+        if !ids.is_empty() && reconcile_variants(&tx, actor, &ids).await? {
+            rows = tx.query_typed(&query, &params).await.map_err(db)?;
+        }
         let items = rows.iter().map(variant).collect::<StoreResult<Vec<_>>>()?;
         let quota = tx
             .query_typed(
@@ -345,7 +353,7 @@ impl CatalogStore for PgCatalog<'_> {
                       resulting_on_hand AS on_hand,resulting_reserved AS reserved,
                       to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
                FROM liveventas_private.stock_movements
-               WHERE tenant_id=$1::uuid AND variant_id=$2::uuid AND id>$3::uuid
+               WHERE tenant_id=$1::uuid AND variant_id=$2::uuid AND movement_kind='DIRECT' AND id>$3::uuid
                ORDER BY id LIMIT $4"#,
             &[
                 (&tenant.to_string(), Type::TEXT),
@@ -448,25 +456,43 @@ impl CatalogStore for PgCatalog<'_> {
             return Ok(result);
         }
         let value = get_variant(&tx, command.actor.tenant, command.variant, true).await?;
+        let tenant = command.actor.tenant.to_string();
+        let variants = [command.variant.to_string()];
+        let actor = command.actor.into();
+        reconcile_variants(&tx, actor, &variants).await?;
         if !value.active {
+            tx.commit().await.map_err(db)?;
             return Err(StoreError::Conflict);
         }
-        let rows=tx.query_typed("SELECT on_hand,reserved FROM liveventas_private.inventory WHERE tenant_id=$1::uuid AND variant_id=$2::uuid FOR UPDATE",&[(&command.actor.tenant.to_string(),Type::TEXT),(&command.variant.to_string(),Type::TEXT)]).await.map_err(db)?;
-        let before = balance(rows.first().ok_or(StoreError::NotFound)?)?;
-        let after = before.adjust_on_hand(command.delta).map_err(|e| match e {
-            InventoryError::InsufficientStock | InventoryError::Overflow => StoreError::Conflict,
-            _ => StoreError::Invalid,
-        })?;
-        let rows=tx.query_typed("UPDATE liveventas_private.inventory SET on_hand=$3 WHERE tenant_id=$1::uuid AND variant_id=$2::uuid RETURNING on_hand,reserved",&[(&command.actor.tenant.to_string(),Type::TEXT),(&command.variant.to_string(),Type::TEXT),(&after.on_hand(),Type::INT8)]).await.map_err(db)?;
-        if rows.len() != 1 || balance(&rows[0])? != after {
-            return Err(StoreError::Forbidden);
-        }
+        let balances = stock::lock_balances(&tx, &tenant, &variants).await?;
+        let before = *balances
+            .get(&command.variant)
+            .ok_or(StoreError::Unavailable)?;
+        let after = match before.adjust_on_hand(command.delta) {
+            Ok(after) => after,
+            Err(InventoryError::InsufficientStock | InventoryError::Overflow) => {
+                tx.commit().await.map_err(db)?;
+                return Err(StoreError::Conflict);
+            }
+            Err(_) => return Err(StoreError::Invalid),
+        };
+        let row = stock::apply(
+            &tx,
+            actor,
+            command.variant,
+            before,
+            after,
+            Movement::Adjustment {
+                id: command.id,
+                reason: command.reason.as_str(),
+            },
+        )
+        .await?;
         #[cfg(feature = "test-support")]
         if self.fail_after_write {
             return Err(StoreError::Unavailable);
         }
-        let rows=tx.query_typed(r#"INSERT INTO liveventas_private.stock_movements(id,tenant_id,variant_id,delta_on_hand,resulting_on_hand,resulting_reserved,reason,actor_id,request_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8::uuid,$9::uuid) RETURNING id::text AS movement_id,variant_id::text,delta_on_hand,reason,actor_id::text,resulting_on_hand AS on_hand,resulting_reserved AS reserved,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at"#,&[(&command.id.to_string(),Type::TEXT),(&command.actor.tenant.to_string(),Type::TEXT),(&command.variant.to_string(),Type::TEXT),(&command.delta,Type::INT8),(&after.on_hand(),Type::INT8),(&after.reserved(),Type::INT8),(&command.reason.as_str(),Type::TEXT),(&command.actor.user.to_string(),Type::TEXT),(&command.actor.request_id.to_string(),Type::TEXT)]).await.map_err(db)?;
-        let result = movement(rows.first().ok_or(StoreError::Unavailable)?)?;
+        let result = movement(&row)?;
         audit(&tx, command.actor, op).await?;
         tx.query_typed("INSERT INTO liveventas_private.catalog_requests(tenant_id,actor_id,operation,key,request_hash,response_code,variant_id,movement_id,on_hand,reserved,delta_on_hand,reason,result_created_at) VALUES($1::uuid,$2::uuid,'ADJUST_STOCK',$3::uuid,$4,201,$5::uuid,$6::uuid,$7,$8,$9,$10,$11::timestamptz)",&[(&command.actor.tenant.to_string(),Type::TEXT),(&command.actor.user.to_string(),Type::TEXT),(&command.actor.key.to_string(),Type::TEXT),(&hash,Type::TEXT),(&result.variant_id.to_string(),Type::TEXT),(&result.id.to_string(),Type::TEXT),(&result.balance.on_hand(),Type::INT8),(&result.balance.reserved(),Type::INT8),(&result.delta_on_hand,Type::INT8),(&result.reason,Type::TEXT),(&result.created_at,Type::TEXT)]).await.map_err(db)?;
         tx.commit().await.map_err(db)?;

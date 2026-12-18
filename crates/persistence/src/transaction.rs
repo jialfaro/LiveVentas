@@ -35,6 +35,47 @@ pub(super) async fn lock(tx: &Transaction<'_>, fields: &[&str]) -> StoreResult<(
     Ok(())
 }
 
+pub(super) async fn set_context(
+    tx: &Transaction<'_>,
+    setting: &str,
+    value: &str,
+) -> StoreResult<()> {
+    tx.query_typed(
+        "SELECT set_config($1,$2,true)",
+        &[(&setting, Type::TEXT), (&value, Type::TEXT)],
+    )
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
+pub(super) async fn begin_commerce(
+    client: &mut Client,
+    user: Uuid,
+    tenant: Uuid,
+) -> StoreResult<Transaction<'_>> {
+    let tx = crate::begin_identity(client, user).await.map_err(db)?;
+    tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
+        .await
+        .map_err(db)?;
+    let member = tx
+        .query_typed(
+            "SELECT 1 FROM liveventas_private.memberships
+         WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",
+            &[
+                (&tenant.to_string(), Type::TEXT),
+                (&user.to_string(), Type::TEXT),
+            ],
+        )
+        .await
+        .map_err(db)?;
+    if member.is_empty() {
+        return Err(StoreError::NotFound);
+    }
+    lock(&tx, &["commerce", &tenant.to_string()]).await?;
+    Ok(tx)
+}
+
 pub(super) async fn read_member(
     client: &mut Client,
     user: Uuid,

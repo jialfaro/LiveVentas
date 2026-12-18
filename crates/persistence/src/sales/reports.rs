@@ -80,7 +80,8 @@ impl SalesReports for PgSales<'_> {
                                  WHERE p.tenant_id=o.tenant_id AND p.order_id=o.id),0) AS paid_minor
                 FROM liveventas_private.orders o
                 JOIN liveventas_private.customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
-                WHERE o.tenant_id=$1::uuid AND o.id>$3::uuid AND o.created_at>=b.begins AND o.created_at<b.ends
+                WHERE o.tenant_id=$1::uuid AND o.commercial_status='CONFIRMED'
+                  AND o.id>$3::uuid AND o.created_at>=b.begins AND o.created_at<b.ends
                 ORDER BY o.id LIMIT $4
             ) rows ON true ORDER BY rows.id"#
         );

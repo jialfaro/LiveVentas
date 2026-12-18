@@ -1,6 +1,11 @@
 //! Checkout transaccional: cuota, stock, venta confirmada e historial.
-use crate::transaction::{canonical, db, lock, read_member};
+use crate::{
+    reservations::{reconcile_order, reconcile_variants},
+    stock::{self, Movement, StockActor},
+    transaction::{begin_commerce, canonical, db, lock, read_member, set_context},
+};
 use liveventas_application::{
+    reservations::{CreateReservation, ReservationDetail, ReservationStore},
     sales::{
         ConfirmSale, OrderDetail, OrderLine, OrderListing, OrderPage, OrderQuota, OrderSummary,
         SaleActor, SalesStore,
@@ -9,8 +14,8 @@ use liveventas_application::{
 };
 use liveventas_domain::{
     catalog::PriceMinor,
-    inventory::InventoryBalance,
-    sales::{Cart, LineItem, SaleError},
+    inventory::{InventoryBalance, InventoryError},
+    sales::{LineItem, SaleError},
 };
 use std::collections::BTreeMap;
 use tokio_postgres::{
@@ -41,7 +46,8 @@ const ORDER_COLUMNS: &str = r#"
     currency,total_minor,created_by::text,
     coalesce((SELECT max(p.paid_after_minor) FROM liveventas_private.payment_entries p
               WHERE p.tenant_id=orders.tenant_id AND p.order_id=orders.id),0) AS net_paid_minor,
-    to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+    to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+    to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at
 "#;
 
 fn order(row: &Row) -> StoreResult<OrderSummary> {
@@ -63,12 +69,28 @@ fn order(row: &Row) -> StoreResult<OrderSummary> {
     })
 }
 
-async fn detail(tx: &Transaction<'_>, tenant: &str, id: Uuid) -> StoreResult<OrderDetail> {
+struct StoredOrder {
+    detail: OrderDetail,
+    expires_at: Option<String>,
+}
+
+impl StoredOrder {
+    fn into_reservation(self) -> StoreResult<ReservationDetail> {
+        Ok(ReservationDetail {
+            detail: self.detail,
+            expires_at: self.expires_at.ok_or(StoreError::NotFound)?,
+        })
+    }
+}
+
+async fn detail(tx: &Transaction<'_>, tenant: &str, id: Uuid) -> StoreResult<StoredOrder> {
     let order_id = id.to_string();
     let params: [(&(dyn ToSql + Sync), Type); 2] = [(&tenant, Type::TEXT), (&order_id, Type::TEXT)];
     let query=format!("SELECT {ORDER_COLUMNS} FROM liveventas_private.orders WHERE tenant_id=$1::uuid AND id=$2::uuid");
     let rows = tx.query_typed(&query, &params).await.map_err(db)?;
-    let order = order(rows.first().ok_or(StoreError::NotFound)?)?;
+    let row = rows.first().ok_or(StoreError::NotFound)?;
+    let order = order(row)?;
+    let expires_at = row.get("expires_at");
     let rows=tx.query_typed(
         "SELECT variant_id::text,qty,unit_price_minor,sku_snapshot,name_snapshot
          FROM liveventas_private.order_items WHERE tenant_id=$1::uuid AND order_id=$2::uuid ORDER BY variant_id",
@@ -86,7 +108,10 @@ async fn detail(tx: &Transaction<'_>, tenant: &str, id: Uuid) -> StoreResult<Ord
             })
         })
         .collect::<StoreResult<_>>()?;
-    Ok(OrderDetail { order, items })
+    Ok(StoredOrder {
+        detail: OrderDetail { order, items },
+        expires_at,
+    })
 }
 
 struct CatalogLine {
@@ -98,13 +123,8 @@ struct CatalogLine {
 async fn prices(
     tx: &Transaction<'_>,
     tenant: &str,
-    cart: &Cart,
+    variants: &[String],
 ) -> StoreResult<BTreeMap<Uuid, CatalogLine>> {
-    let variants: Vec<_> = cart
-        .items()
-        .iter()
-        .map(|line| line.variant().to_string())
-        .collect();
     let rows = tx
         .query_typed(
             "SELECT v.id::text,v.active,v.sku,v.price_minor,p.name
@@ -238,93 +258,58 @@ struct SaleLine<'a> {
     after: InventoryBalance,
 }
 
-async fn lock_balances(
-    tx: &Transaction<'_>,
-    tenant: &str,
-    cart: &Cart,
-) -> StoreResult<BTreeMap<Uuid, InventoryBalance>> {
-    let variants: Vec<_> = cart
-        .items()
-        .iter()
-        .map(|line| line.variant().to_string())
-        .collect();
-    let rows = tx
-        .query_typed(
-            "SELECT variant_id::text,on_hand,reserved FROM liveventas_private.inventory
-         WHERE tenant_id=$1::uuid AND variant_id=ANY($2::text[]::uuid[])
-         ORDER BY variant_id FOR UPDATE",
-            &[(&tenant, Type::TEXT), (&variants, Type::TEXT_ARRAY)],
-        )
-        .await
-        .map_err(db)?;
-    if rows.len() != variants.len() {
-        return Err(StoreError::Unavailable);
-    }
-    rows.iter()
-        .map(|row| {
-            let id = parse_id(row.get("variant_id"))?;
-            let balance = InventoryBalance::new(row.get("on_hand"), row.get("reserved"))
-                .map_err(|_| StoreError::Unavailable)?;
-            Ok((id, balance))
-        })
-        .collect()
-}
-
 async fn write_line(
     tx: &Transaction<'_>,
-    order: &str,
-    actor: SaleActor,
-    sale: SaleLine<'_>,
+    order: Uuid,
+    actor: StockActor,
+    line: SaleLine<'_>,
+    kind: OrderKind,
 ) -> StoreResult<()> {
     let tenant = actor.tenant.to_string();
-    let id = sale.line.variant().to_string();
-    let qty = sale.line.quantity().get();
-    let on_hand = sale.after.on_hand();
-    let reserved = sale.after.reserved();
+    let variant = line.line.variant();
+    let id = variant.to_string();
+    let qty = line.line.quantity().get();
+    let on_hand = line.after.on_hand();
+    let reserved = line.after.reserved();
     tx.query_typed(
         "INSERT INTO liveventas_private.order_items(tenant_id,order_id,variant_id,qty,unit_price_minor,sku_snapshot,name_snapshot,stock_after,reserved_snapshot)
          VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9)",
         &[
-            (&tenant,Type::TEXT),(&order,Type::TEXT),(&id,Type::TEXT),(&qty,Type::INT8),
-            (&sale.catalog.price.get(),Type::INT8),(&sale.catalog.sku,Type::TEXT),(&sale.catalog.name,Type::TEXT),
+            (&tenant,Type::TEXT),(&order.to_string(),Type::TEXT),(&id,Type::TEXT),(&qty,Type::INT8),
+            (&line.catalog.price.get(),Type::INT8),(&line.catalog.sku,Type::TEXT),(&line.catalog.name,Type::TEXT),
             (&on_hand,Type::INT8),(&reserved,Type::INT8),
         ],
     ).await.map_err(db)?;
-    let rows=tx.query_typed(
-        "UPDATE liveventas_private.inventory SET on_hand=$3
-         WHERE tenant_id=$1::uuid AND variant_id=$2::uuid AND on_hand=$4 AND reserved=$5 RETURNING on_hand",
-        &[(&tenant,Type::TEXT),(&id,Type::TEXT),(&on_hand,Type::INT8),(&sale.before.on_hand(),Type::INT8),(&reserved,Type::INT8)],
-    ).await.map_err(db)?;
-    if rows.len() != 1 {
-        return Err(StoreError::Conflict);
-    }
-    tx.query_typed(
-        "INSERT INTO liveventas_private.stock_movements
-         (id,tenant_id,variant_id,order_id,delta_on_hand,resulting_on_hand,resulting_reserved,reason,actor_id,request_id)
-         VALUES(gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,$4,$5,$6,'Venta confirmada',$7::uuid,$8::uuid)",
-        &[
-            (&tenant,Type::TEXT),(&id,Type::TEXT),(&order,Type::TEXT),(&(-qty),Type::INT8),
-            (&on_hand,Type::INT8),(&reserved,Type::INT8),(&actor.user.to_string(),Type::TEXT),(&actor.request_id.to_string(),Type::TEXT),
-        ],
-    ).await.map_err(db)?;
+    let movement = match kind {
+        OrderKind::Sale => Movement::Sale(order),
+        OrderKind::Reservation => Movement::Hold(order),
+    };
+    stock::apply(tx, actor, variant, line.before, line.after, movement).await?;
     Ok(())
 }
 
-async fn remember(tx: &Transaction<'_>, actor: SaleActor, id: &str, hash: &str) -> StoreResult<()> {
+async fn remember(
+    tx: &Transaction<'_>,
+    actor: SaleActor,
+    id: &str,
+    hash: &str,
+    operation: &str,
+) -> StoreResult<()> {
     let tenant = actor.tenant.to_string();
     let user = actor.user.to_string();
     tx.query_typed(
         "INSERT INTO liveventas_private.sale_requests(tenant_id,actor_id,operation,key,request_hash,order_id)
-         VALUES($1::uuid,$2::uuid,'CONFIRM_SALE',$3::uuid,$4,$5::uuid)",
-        &[(&tenant,Type::TEXT),(&user,Type::TEXT),(&actor.key.to_string(),Type::TEXT),(&hash,Type::TEXT),(&id,Type::TEXT)],
+         VALUES($1::uuid,$2::uuid,$3,$4::uuid,$5,$6::uuid)",
+        &[(&tenant,Type::TEXT),(&user,Type::TEXT),(&operation,Type::TEXT),(&actor.key.to_string(),Type::TEXT),(&hash,Type::TEXT),(&id,Type::TEXT)],
     ).await.map_err(db)?;
     tx.query_typed(
         "INSERT INTO liveventas_private.audit_events(id,tenant_id,actor_id,event_type,request_id)
-         VALUES($1::uuid,$2::uuid,$3::uuid,'CONFIRM_SALE',$1::uuid)",
+         VALUES($1::uuid,$2::uuid,$3::uuid,$4,$1::uuid)",
         &[
             (&actor.request_id.to_string(), Type::TEXT),
             (&tenant, Type::TEXT),
             (&user, Type::TEXT),
+            (&operation, Type::TEXT),
         ],
     )
     .await
@@ -348,108 +333,202 @@ fn hash_cart(command: &ConfirmSale) -> String {
     canonical(&parts)
 }
 
-impl SalesStore for PgSales<'_> {
-    async fn confirm(&mut self, command: ConfirmSale) -> StoreResult<OrderDetail> {
+#[derive(Clone, Copy)]
+enum OrderKind {
+    Sale,
+    Reservation,
+}
+impl OrderKind {
+    fn values(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Sale => ("SALE", "CONFIRMED", "CONFIRM_SALE"),
+            Self::Reservation => ("RESERVATION", "HELD", "CREATE_RESERVATION"),
+        }
+    }
+}
+
+async fn write_order(
+    tx: &Transaction<'_>,
+    command: ConfirmSale,
+    kind: OrderKind,
+    hash: &str,
+    variants: &[String],
+) -> StoreResult<StoredOrder> {
+    let actor = command.actor;
+    let tenant = actor.tenant.to_string();
+    let user = actor.user.to_string();
+    let customer = command.customer.to_string();
+    let customer_rows = tx
+        .query_typed(
+            "SELECT 1 FROM liveventas_private.customers WHERE tenant_id=$1::uuid AND id=$2::uuid",
+            &[(&tenant, Type::TEXT), (&customer, Type::TEXT)],
+        )
+        .await
+        .map_err(db)?;
+    if customer_rows.is_empty() {
+        return Err(StoreError::NotFound);
+    }
+    let channel = sale_channel(tx, &tenant, command.live_session).await?;
+    use_quota(tx, &tenant).await?;
+    lock(tx, &["catalog-capacity", &tenant]).await?;
+    let catalog = prices(tx, &tenant, variants).await?;
+    let amount = command
+        .cart
+        .total_minor(|id| catalog.get(&id).map(|v| v.price))
+        .map_err(|_| StoreError::Invalid)?;
+    let id = command.id.to_string();
+    let live = command.live_session.map(|id| id.to_string());
+    let (kind_name, status, operation) = kind.values();
+    let inserted = tx.query_typed(
+        "INSERT INTO liveventas_private.orders(id,tenant_id,customer_id,live_session_id,channel,
+                                               total_minor,created_by,kind,commercial_status,expires_at)
+         SELECT $1::uuid,t.id,$3::uuid,$4::uuid,$5,$6,$7::uuid,$8,$9,
+                CASE WHEN $8='RESERVATION' THEN statement_timestamp()+make_interval(mins => t.reservation_ttl_minutes) END
+         FROM liveventas_private.tenants t WHERE t.id=$2::uuid RETURNING id::text",
+        &[(&id,Type::TEXT),(&tenant,Type::TEXT),(&customer,Type::TEXT),(&live,Type::TEXT),
+          (&channel,Type::TEXT),(&amount,Type::INT8),(&user,Type::TEXT),(&kind_name,Type::TEXT),(&status,Type::TEXT)],
+    ).await.map_err(db)?;
+    if inserted.len() != 1 {
+        return Err(StoreError::NotFound);
+    }
+    set_context(tx, "liveventas.sale_order", &id).await?;
+    let balances = stock::lock_balances(tx, &tenant, variants).await?;
+    let lines = command
+        .cart
+        .items()
+        .iter()
+        .map(|&line| {
+            let before = *balances
+                .get(&line.variant())
+                .ok_or(StoreError::Unavailable)?;
+            let after = match kind {
+                OrderKind::Sale => line.deduct(before).map_err(|error| match error {
+                    SaleError::InsufficientStock => StoreError::Conflict,
+                    _ => StoreError::Invalid,
+                }),
+                OrderKind::Reservation => {
+                    before
+                        .reserve(line.quantity().get())
+                        .map_err(|error| match error {
+                            InventoryError::InsufficientStock => StoreError::Conflict,
+                            _ => StoreError::Invalid,
+                        })
+                }
+            }?;
+            Ok(SaleLine {
+                line,
+                catalog: catalog
+                    .get(&line.variant())
+                    .ok_or(StoreError::Unavailable)?,
+                before,
+                after,
+            })
+        })
+        .collect::<StoreResult<Vec<_>>>()?;
+    for line in lines {
+        write_line(tx, command.id, actor.into(), line, kind).await?;
+    }
+    remember(tx, actor, &id, hash, operation).await?;
+    detail(tx, &tenant, command.id).await
+}
+
+impl PgSales<'_> {
+    async fn create_order(
+        &mut self,
+        command: ConfirmSale,
+        kind: OrderKind,
+    ) -> StoreResult<StoredOrder> {
         let actor = command.actor;
         let tenant = actor.tenant.to_string();
         let user = actor.user.to_string();
         let key = actor.key.to_string();
         let hash = hash_cart(&command);
-        let tx = crate::begin_identity(self.client, actor.user)
+        let (_, status, operation) = kind.values();
+        let mut tx = begin_commerce(self.client, actor.user, actor.tenant).await?;
+        let rows = tx
+            .query_typed(
+                "SELECT order_id::text,request_hash,operation FROM liveventas_private.sale_requests
+             WHERE tenant_id=$1::uuid AND actor_id=$2::uuid AND key=$3::uuid",
+                &[
+                    (&tenant, Type::TEXT),
+                    (&user, Type::TEXT),
+                    (&key, Type::TEXT),
+                ],
+            )
             .await
             .map_err(db)?;
-        tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
-            .await
-            .map_err(db)?;
-        lock(&tx, &["sale-request", &tenant, &user, &key]).await?;
-        let membership=tx.query_typed(
-            "SELECT 1 FROM liveventas_private.memberships WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",
-            &[(&tenant,Type::TEXT),(&user,Type::TEXT)],
-        ).await.map_err(db)?;
-        if membership.is_empty() {
-            return Err(StoreError::NotFound);
-        }
-        let rows=tx.query_typed(
-            "SELECT order_id::text,request_hash FROM liveventas_private.sale_requests
-             WHERE tenant_id=$1::uuid AND actor_id=$2::uuid AND operation='CONFIRM_SALE' AND key=$3::uuid",
-            &[(&tenant,Type::TEXT),(&user,Type::TEXT),(&key,Type::TEXT)],
-        ).await.map_err(db)?;
         if let Some(prior) = rows.first() {
-            if prior.get::<_, &str>("request_hash") != hash {
+            if prior.get::<_, &str>("request_hash") != hash
+                || prior.get::<_, &str>("operation") != operation
+            {
                 return Err(StoreError::Conflict);
             }
             let mut result = detail(&tx, &tenant, parse_id(prior.get("order_id"))?).await?;
-            result.order.fulfillment_status = "PENDING".into();
-            result.order.net_paid_minor = 0;
+            result.detail.order.fulfillment_status = "PENDING".into();
+            result.detail.order.commercial_status = status.into();
+            result.detail.order.net_paid_minor = 0;
             tx.commit().await.map_err(db)?;
             return Ok(result);
         }
-        let customer = command.customer.to_string();
-        let customer_rows=tx.query_typed(
-            "SELECT 1 FROM liveventas_private.customers WHERE tenant_id=$1::uuid AND id=$2::uuid",
-            &[(&tenant,Type::TEXT),(&customer,Type::TEXT)],
-        ).await.map_err(db)?;
-        if customer_rows.is_empty() {
-            return Err(StoreError::NotFound);
-        }
-        let channel = sale_channel(&tx, &tenant, command.live_session).await?;
-        use_quota(&tx, &tenant).await?;
-        // Comparte lock con el escritor de estado del catálogo.
-        lock(&tx, &["catalog-capacity", &tenant]).await?;
-        let catalog = prices(&tx, &tenant, &command.cart).await?;
-        let amount = command
-            .cart
-            .total_minor(|id| catalog.get(&id).map(|v| v.price))
-            .map_err(|_| StoreError::Invalid)?;
-        let id = command.id.to_string();
-        let live = command.live_session.map(|id| id.to_string());
-        tx.query_typed(
-            "INSERT INTO liveventas_private.orders(id,tenant_id,customer_id,live_session_id,channel,total_minor,created_by)
-             VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7::uuid)",
-            &[(&id,Type::TEXT),(&tenant,Type::TEXT),(&customer,Type::TEXT),(&live,Type::TEXT),
-              (&channel,Type::TEXT),(&amount,Type::INT8),(&user,Type::TEXT)],
-        ).await.map_err(db)?;
-        tx.query_typed(
-            "SELECT set_config('liveventas.sale_order',$1,true)",
-            &[(&id, Type::TEXT)],
-        )
-        .await
-        .map_err(db)?;
-        let balances = lock_balances(&tx, &tenant, &command.cart).await?;
-        let lines = command
+        let variants: Vec<_> = command
             .cart
             .items()
             .iter()
-            .map(|&line| {
-                let before = *balances
-                    .get(&line.variant())
-                    .ok_or(StoreError::Unavailable)?;
-                let after = line.deduct(before).map_err(|error| match error {
-                    SaleError::InsufficientStock => StoreError::Conflict,
-                    _ => StoreError::Invalid,
-                })?;
-                Ok(SaleLine {
-                    line,
-                    catalog: catalog
-                        .get(&line.variant())
-                        .ok_or(StoreError::Unavailable)?,
-                    before,
-                    after,
-                })
-            })
-            .collect::<StoreResult<Vec<_>>>()?;
-        for line in lines {
-            write_line(&tx, &id, actor, line).await?;
-        }
-        remember(&tx, actor, &id, &hash).await?;
-        let result = detail(&tx, &tenant, command.id).await?;
+            .map(|line| line.variant().to_string())
+            .collect();
+        let reconciled = reconcile_variants(&tx, actor.into(), &variants).await?;
+        let result = if reconciled {
+            let attempt = tx.savepoint("create_order").await.map_err(db)?;
+            let result = write_order(&attempt, command, kind, &hash, &variants).await;
+            match result {
+                Ok(_) => attempt.commit().await.map_err(db)?,
+                Err(StoreError::Unavailable) => return result,
+                Err(_) => attempt.rollback().await.map_err(db)?,
+            }
+            result
+        } else {
+            Ok(write_order(&tx, command, kind, &hash, &variants).await?)
+        };
+        tx.commit().await.map_err(db)?;
+        result
+    }
+}
+
+impl ReservationStore for PgSales<'_> {
+    async fn hold(&mut self, command: CreateReservation) -> StoreResult<ReservationDetail> {
+        self.create_order(command, OrderKind::Reservation)
+            .await?
+            .into_reservation()
+    }
+
+    async fn get_reservation(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        order: Uuid,
+    ) -> StoreResult<ReservationDetail> {
+        let tx = begin_commerce(self.client, user, tenant).await?;
+        let actor = StockActor::for_read(&tx, user, tenant).await?;
+        reconcile_order(&tx, actor, order).await?;
+        let result = detail(&tx, &tenant.to_string(), order)
+            .await?
+            .into_reservation()?;
         tx.commit().await.map_err(db)?;
         Ok(result)
+    }
+}
+
+impl SalesStore for PgSales<'_> {
+    async fn confirm(&mut self, command: ConfirmSale) -> StoreResult<OrderDetail> {
+        Ok(self.create_order(command, OrderKind::Sale).await?.detail)
     }
 
     async fn get(&mut self, user: Uuid, tenant: Uuid, order: Uuid) -> StoreResult<OrderDetail> {
         let tx = read_member(self.client, user, tenant).await?;
-        let result = detail(&tx, &tenant.to_string(), order).await?;
+        let result = detail(&tx, &tenant.to_string(), order).await?.detail;
+        if result.order.commercial_status != "CONFIRMED" {
+            return Err(StoreError::NotFound);
+        }
         tx.commit().await.map_err(db)?;
         Ok(result)
     }
@@ -464,7 +543,7 @@ impl SalesStore for PgSales<'_> {
             return Err(StoreError::Invalid);
         }
         let tx = read_member(self.client, user, tenant).await?;
-        let query=format!("SELECT {ORDER_COLUMNS} FROM liveventas_private.orders WHERE tenant_id=$1::uuid AND id>$2::uuid ORDER BY id LIMIT $3");
+        let query=format!("SELECT {ORDER_COLUMNS} FROM liveventas_private.orders WHERE tenant_id=$1::uuid AND commercial_status='CONFIRMED' AND id>$2::uuid ORDER BY id LIMIT $3");
         let rows = tx
             .query_typed(
                 &query,

@@ -2,11 +2,12 @@ mod support;
 
 use liveventas_application::{
     catalog::{
-        AdjustStock, CatalogActor, CatalogStore, CreateCustomer, CreateVariant, ProductTarget,
-        VariantInput,
+        AdjustStock, CatalogActor, CatalogPage, CatalogStore, CreateCustomer, CreateVariant,
+        ProductTarget, VariantInput, VariantSearch,
     },
     live::{CloseLive, LiveActor, LiveStore, StartLive},
     reports::{ExportPage, SalesReports},
+    reservations::ReservationStore,
     sales::{ConfirmSale, OrderPage, SaleActor, SalesStore},
     settlement::{ChangeFulfillment, RecordPayment, SettlementStore},
     StoreError,
@@ -736,4 +737,323 @@ async fn settlement_rolls_back_on_audit_failure_and_rejects_other_tenant_or_revo
             0
         );
     }
+}
+
+fn reservation_stock(shop: Uuid, item: Uuid) -> String {
+    admin(&format!(
+        "SELECT on_hand,reserved FROM liveventas_private.inventory WHERE tenant_id='{shop}' AND variant_id='{item}';"
+    )).trim().to_owned()
+}
+
+fn past_deadline(shop: Uuid, order: Uuid) {
+    admin(&format!(
+        "UPDATE liveventas_private.orders SET created_at=clock_timestamp()-interval '2 days',
+          expires_at=clock_timestamp()-interval '1 day' WHERE tenant_id='{shop}' AND id='{order}';"
+    ));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn hold_freezes_price_and_deadline_and_shares_checkout_quota_and_key() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut c = connect().await;
+    let buyer = customer(&mut c, shop).await;
+    let item = variant(&mut c, shop, "RESERVAR", 5).await;
+    let request = sale(shop, user(3), buyer, &[(item, 2)]);
+    let actor = request.actor;
+    let mut sales = PgSales::new(&mut c);
+    let held = sales.hold(request).await.unwrap();
+    let id = held.detail.order.id;
+    assert_eq!(held.detail.order.commercial_status, "HELD");
+    assert_eq!(held.detail.order.total_minor, 9980);
+    assert_eq!(held.detail.items[0].unit_price_minor, 4990);
+    assert_eq!(reservation_stock(shop, item), "5|2");
+    assert_eq!(admin(&format!("SELECT count(*) FROM liveventas_private.orders WHERE tenant_id='{shop}' AND id='{id}' AND expires_at>=created_at+interval '24 hours' AND expires_at<=clock_timestamp()+interval '24 hours';")).trim(), "1");
+    admin(&format!("UPDATE liveventas_private.variants SET price_minor=9000 WHERE tenant_id='{shop}' AND id='{item}'; UPDATE liveventas_private.tenants SET reservation_ttl_minutes=60 WHERE id='{shop}';"));
+    let mut retry = sale(shop, user(3), buyer, &[(item, 2)]);
+    retry.actor.key = actor.key;
+    assert_eq!(sales.hold(retry).await.unwrap(), held);
+    let mut mislabeled = sale(shop, user(3), buyer, &[(item, 2)]);
+    mislabeled.actor.key = actor.key;
+    check_error(sales.confirm(mislabeled).await, StoreError::Conflict);
+    check_error(
+        sales
+            .confirm(sale(shop, user(1), buyer, &[(item, 4)]))
+            .await,
+        StoreError::Conflict,
+    );
+    check_error(sales.get(user(1), shop, id).await, StoreError::NotFound);
+    let listing = sales
+        .list(
+            user(1),
+            shop,
+            OrderPage {
+                after: Uuid::nil(),
+                limit: 20,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(listing.items.is_empty());
+    assert_eq!(listing.quota.used, 1);
+    assert_eq!(
+        sales
+            .dashboard(user(1), shop, None)
+            .await
+            .unwrap()
+            .confirmed_orders,
+        0
+    );
+    let exported = sales
+        .export_orders(
+            user(1),
+            shop,
+            ExportPage {
+                day: None,
+                after: Uuid::nil(),
+                limit: 20,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(exported.items.is_empty());
+    assert_eq!(
+        sales.get_reservation(user(3), shop, id).await.unwrap(),
+        held
+    );
+    assert_eq!(reservation_stock(shop, item), "5|2");
+    let later = sales
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap();
+    let later_id = later.detail.order.id;
+    assert_eq!(later.detail.order.total_minor, 9000);
+    assert_eq!(admin(&format!("SELECT count(*) FROM liveventas_private.orders WHERE tenant_id='{shop}' AND id='{later_id}' AND expires_at>=created_at+interval '1 hour' AND expires_at<=clock_timestamp()+interval '1 hour';")).trim(), "1");
+    let tx = begin_identity(&mut c, user(3)).await.unwrap();
+    tx.query_one(
+        "SELECT set_config('liveventas.expiring_order',$1,true)",
+        &[&id.to_string()],
+    )
+    .await
+    .unwrap();
+    code(tx.execute(&format!("INSERT INTO liveventas_private.reservation_status_history(tenant_id,order_id,from_status,to_status,actor_id,request_id) VALUES('{shop}','{id}','HELD','EXPIRED','{}','{}')", user(3), Uuid::new_v4()),&[]).await.unwrap_err(),"42501");
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn sale_and_hold_compete_for_one_unit_and_use_quota_once() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let buyer = customer(&mut a, shop).await;
+    let item = variant(&mut a, shop, "RESERVA-CARRERA", 1).await;
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    let (sale, hold) = tokio::join!(
+        left.confirm(sale(shop, user(1), buyer, &[(item, 1)])),
+        right.hold(sale(shop, user(3), buyer, &[(item, 1)]))
+    );
+    assert_eq!(sale.is_ok() as u8 + hold.is_ok() as u8, 1);
+    if sale.is_ok() {
+        check_error(hold, StoreError::Conflict);
+        assert_eq!(reservation_stock(shop, item), "0|0");
+    } else {
+        check_error(sale, StoreError::Conflict);
+        assert_eq!(reservation_stock(shop, item), "1|1");
+    }
+    assert_eq!(admin(&format!("SELECT (SELECT used FROM liveventas_private.order_usage WHERE tenant_id='{shop}'), (SELECT count(*) FROM liveventas_private.orders WHERE tenant_id='{shop}'), (SELECT count(*) FROM liveventas_private.stock_movements WHERE tenant_id='{shop}' AND order_id IS NOT NULL);")).trim(),"1|1|1");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn two_stock_operations_expire_one_reservation_exactly_once() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let buyer = customer(&mut a, shop).await;
+    let item = variant(&mut a, shop, "LIBERAR", 2).await;
+    let second = variant(&mut a, shop, "MISMA-RESERVA", 1).await;
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    let request = sale(shop, user(1), buyer, &[(item, 2), (second, 1)]);
+    let actor = request.actor;
+    let held = left.hold(request).await.unwrap();
+    let id = held.detail.order.id;
+    past_deadline(shop, id);
+    let (a, b) = tokio::join!(
+        left.confirm(sale(shop, user(1), buyer, &[(item, 2)])),
+        right.hold(sale(shop, user(3), buyer, &[(item, 2)]))
+    );
+    assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1);
+    let expired = left.get_reservation(user(1), shop, id).await.unwrap();
+    assert_eq!(expired.detail.order.commercial_status, "EXPIRED");
+    assert_eq!(reservation_stock(shop, second), "1|0");
+    assert_eq!(admin(&format!("SELECT (SELECT count(*) FROM liveventas_private.reservation_status_history WHERE tenant_id='{shop}' AND order_id='{id}' AND to_status='EXPIRED'),(SELECT count(*) FROM liveventas_private.stock_movements WHERE tenant_id='{shop}' AND order_id='{id}' AND delta_reserved<0),(SELECT used FROM liveventas_private.order_usage WHERE tenant_id='{shop}');")).trim(), "1|2|2");
+    let mut retry = sale(shop, user(1), buyer, &[(second, 1), (item, 2)]);
+    retry.actor.key = actor.key;
+    let replayed = left.hold(retry).await.unwrap();
+    assert_eq!(replayed.detail.order.id, id);
+    assert_eq!(replayed.detail.order.commercial_status, "HELD");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expiry_survives_stock_conflict_and_owner_adjustment_sees_released_stock() {
+    let shop = tenant().await;
+    let mut c = connect().await;
+    let buyer = customer(&mut c, shop).await;
+    let item = variant(&mut c, shop, "EXPIRAR", 4).await;
+    let held = PgSales::new(&mut c)
+        .hold(sale(shop, user(1), buyer, &[(item, 4)]))
+        .await
+        .unwrap();
+    let id = held.detail.order.id;
+    past_deadline(shop, id);
+    check_error(
+        PgSales::new(&mut c)
+            .confirm(sale(shop, user(1), buyer, &[(item, 5)]))
+            .await,
+        StoreError::Conflict,
+    );
+    assert_eq!(reservation_stock(shop, item), "4|0");
+    assert_eq!(admin(&format!("SELECT commercial_status FROM liveventas_private.orders WHERE id='{id}' AND tenant_id='{shop}';")).trim(),"EXPIRED");
+    let held = PgSales::new(&mut c)
+        .hold(sale(shop, user(1), buyer, &[(item, 4)]))
+        .await
+        .unwrap();
+    past_deadline(shop, held.detail.order.id);
+    let page = PgCatalog::new(&mut c)
+        .list_variants(
+            user(1),
+            shop,
+            VariantSearch {
+                query: "EXPIRAR".into(),
+                active: true,
+                page: CatalogPage {
+                    after: Uuid::nil(),
+                    limit: 10,
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.items[0].balance.available(), 4);
+    let held = PgSales::new(&mut c)
+        .hold(sale(shop, user(1), buyer, &[(item, 4)]))
+        .await
+        .unwrap();
+    past_deadline(shop, held.detail.order.id);
+    let movement = PgCatalog::new(&mut c)
+        .adjust_stock(AdjustStock {
+            actor: catalog_actor(shop),
+            id: Uuid::new_v4(),
+            variant: item,
+            delta: -4,
+            reason: AdjustmentReason::new("Retiro sintético").unwrap(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(movement.balance.on_hand(), 0);
+    assert_eq!(reservation_stock(shop, item), "0|0");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn hold_rolls_back_and_expiry_with_money_keeps_stock_private() {
+    let shop = tenant().await;
+    let another = tenant().await;
+    seller(shop);
+    let mut c = connect().await;
+    let buyer = customer(&mut c, shop).await;
+    let other_buyer = customer(&mut c, another).await;
+    let item = variant(&mut c, shop, "RETENCION", 2).await;
+    let request = sale(shop, user(1), buyer, &[(item, 1)]);
+    let id = request.id;
+    let conflict = request.actor.request_id;
+    admin(&format!("INSERT INTO liveventas_private.audit_events(id,tenant_id,actor_id,event_type,request_id) VALUES('{conflict}','{shop}','{}','TEST_HOLD','{conflict}');",user(1)));
+    let mut sales = PgSales::new(&mut c);
+    check_error(
+        sales
+            .hold(sale(another, user(1), other_buyer, &[(item, 1)]))
+            .await,
+        StoreError::NotFound,
+    );
+    let mut retry = sale(shop, user(1), buyer, &[(item, 1)]);
+    retry.id = id;
+    retry.actor.key = request.actor.key;
+    check_error(sales.hold(request).await, StoreError::Conflict);
+    assert_eq!(reservation_stock(shop, item), "2|0");
+    assert_eq!(
+        admin(&format!(
+            "SELECT count(*) FROM liveventas_private.orders WHERE id='{id}';"
+        ))
+        .trim(),
+        "0"
+    );
+    let held = sales.hold(retry).await.unwrap();
+    let reserve = held.detail.order.id;
+    // Un asiento sintético de una reserva pagada permite probar la frontera
+    // de conciliación mientras el registro de abonos se integra en T009-D.
+    admin(&format!("INSERT INTO liveventas_private.payment_entries(id,tenant_id,order_id,method,amount_minor,paid_after_minor,balance_after_minor,created_by) VALUES('{}','{shop}','{reserve}','YAPE',1000,1000,3990,'{}');",Uuid::new_v4(),user(1)));
+    past_deadline(shop, reserve);
+    check_error(
+        sales.get_reservation(user(2), shop, reserve).await,
+        StoreError::NotFound,
+    );
+    check_error(
+        sales.get_reservation(user(1), another, reserve).await,
+        StoreError::NotFound,
+    );
+    let result = sales.get_reservation(user(3), shop, reserve).await.unwrap();
+    assert_eq!(result.detail.order.commercial_status, "REVIEW_REQUIRED");
+    assert_eq!(result.detail.order.net_paid_minor, 1000);
+    assert_eq!(reservation_stock(shop, item), "2|1");
+    let tx = begin_identity(&mut c, user(1)).await.unwrap();
+    code(tx.execute(&format!("UPDATE liveventas_private.inventory SET reserved=0 WHERE tenant_id='{shop}' AND variant_id='{item}'"),&[]).await.unwrap_err(),"42501");
+    tx.rollback().await.unwrap();
+    assert_eq!(reservation_stock(shop, item), "2|1");
+    let tx = begin_identity(&mut c, user(1)).await.unwrap();
+    let old: String = tx.query_one(
+        "SELECT id::text FROM liveventas_private.stock_movements WHERE order_id=$1::text::uuid AND movement_kind='HOLD'",
+        &[&reserve.to_string()],
+    ).await.unwrap().get(0);
+    tx.query_one(
+        "SELECT set_config('liveventas.stock_movement',$1,true)",
+        &[&old],
+    )
+    .await
+    .unwrap();
+    assert_eq!(tx.execute(
+        &format!("UPDATE liveventas_private.inventory SET reserved=0 WHERE tenant_id='{shop}' AND variant_id='{item}'"),
+        &[],
+    ).await.unwrap(),0);
+    tx.rollback().await.unwrap();
+    assert_eq!(reservation_stock(shop, item), "2|1");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn sale_and_reservation_share_the_last_free_slot_across_distinct_stock() {
+    let shop = tenant().await;
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let buyer = customer(&mut a, shop).await;
+    let first = variant(&mut a, shop, "CUPO-VENTA", 1).await;
+    let second = variant(&mut a, shop, "CUPO-RESERVA", 1).await;
+    admin(&format!("INSERT INTO liveventas_private.order_usage(tenant_id,month_start,used) VALUES('{shop}',date_trunc('month',now() AT TIME ZONE 'America/Lima')::date,29);"));
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    let (sale, hold) = tokio::join!(
+        left.confirm(sale(shop, user(1), buyer, &[(first, 1)])),
+        right.hold(sale(shop, user(1), buyer, &[(second, 1)]))
+    );
+    if sale.is_ok() {
+        check_error(hold, StoreError::Capacity);
+        assert_eq!(reservation_stock(shop, first), "0|0");
+        assert_eq!(reservation_stock(shop, second), "1|0");
+    } else {
+        check_error(sale, StoreError::Capacity);
+        assert!(hold.is_ok());
+        assert_eq!(reservation_stock(shop, first), "1|0");
+        assert_eq!(reservation_stock(shop, second), "1|1");
+    }
+    assert_eq!(admin(&format!("SELECT used,(SELECT count(*) FROM liveventas_private.orders WHERE tenant_id='{shop}') FROM liveventas_private.order_usage WHERE tenant_id='{shop}';")).trim(),"30|1");
 }

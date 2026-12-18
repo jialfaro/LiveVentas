@@ -82,7 +82,8 @@ fn event(row: &Row) -> StoreResult<FulfillmentEvent> {
 async fn check_order(tx: &Transaction<'_>, scope: &OrderScope) -> StoreResult<()> {
     let rows = tx
         .query_typed(
-            "SELECT 1 FROM liveventas_private.orders WHERE tenant_id=$1::uuid AND id=$2::uuid",
+            "SELECT 1 FROM liveventas_private.orders
+             WHERE tenant_id=$1::uuid AND id=$2::uuid AND commercial_status='CONFIRMED'",
             &scope.params(),
         )
         .await

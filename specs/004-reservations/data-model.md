@@ -34,25 +34,22 @@ CONFIRMED, EXPIRED y CANCELLED son estados finales para operaciones de reserva.
 
 ## Locks, permisos y regresión
 
-Comercio adquiere el lock de tienda antes de las claves de solicitud. Las
-reservas y órdenes involucradas se bloquean en UUID ascendente, seguidas
-por los locks de cuota y catálogo cuando correspondan y, finalmente, las
-filas de inventario en UUID ascendente. La conciliación se aplica en el
-mismo orden. El reloj para una transición se toma bajo lock de la reserva.
-Los fallos de BD revierten la operación y sus efectos. La conciliación
-exitosa que precede a un rechazo de negocio se confirma sin aplicar la
-operación rechazada.
+Las operaciones de stock comparten un lock de comercio por tienda. La
+conciliación recorre las reservas relevantes en UUID ascendente y toma el
+lock de cada reserva y de sus variantes en orden de UUID. El reloj para la
+transición se consulta bajo lock de la reserva. El alta toma los locks de
+sesión, cuota y catálogo antes de bloquear el stock del carrito.
+Si hubo conciliación, el alta corre en un savepoint. Un rechazo de negocio
+revierte esa alta y conserva la conciliación exitosa. Un fallo que impide
+verificar la consistencia revierte la transacción.
 
-Las escrituras de inventario requieren evidencia acotada a la variante, pedido
-y transacción, con saldos previo y resultante y deltas válidos. Revisar la
-policy de ajustes OWNER y la de checkout antes de otorgar UPDATE(reserved)
-al rol runtime, pues sus grants actuales protegen esa columna. Ajuste manual
-y venta inmediata preservan el reservado. Retención, liberación y consumo
-exigen la línea y el evento de la misma reserva. Comprobar por SQL directo
-que el contexto de una operación antigua o una tienda distinta se rechaza.
-Los permisos de transición comercial también se aplican a las policies de
-despacho existentes, para que un cambio de fulfillment no habilite cambios
-de estado comercial ni de fecha de confirmación.
+La migración de retención exige un movimiento acotado a la variante, actor
+y transacción para actualizar inventario. RLS valida tanto los saldos previos
+como los resultantes mediante los deltas. El ajuste manual y la venta
+inmediata preservan el reservado. La FK de liberación exige el movimiento
+original de retención de esa línea. El vencimiento sin abono verifica la
+liberación de todas las líneas antes del cambio de estado. Las policies
+de despacho conservan el estado comercial CONFIRMED.
 
 Los asientos forman una cadena por posición. La FK con su predecesor y los
 controles de monto verifican que el neto sea el previo más el recibo o menos
@@ -61,6 +58,7 @@ despacho consultan el último acumulado. Los recibos existentes conservan sus
 fechas, referencias y saldos.
 
 El alta de venta y reserva comparte el espacio de idempotencia de POST orders.
-El hash incluye el tipo y el carrito ordenado. Omitir el tipo y declarar SALE
-son la misma intención. Los cambios de estado conservan un resultado original
-para reintentos, separado del estado actual del pedido.
+La comprobación compara el tipo de operación y el hash del carrito ordenado.
+Se conserva el hash de ventas de 003. Omitir el tipo y declarar SALE son la
+misma intención en el contrato propuesto. El replay de alta conserva el
+resultado original y la consulta de reserva muestra el estado vigente.

@@ -2,6 +2,7 @@
 pub mod catalog;
 pub mod live;
 pub mod reports;
+pub mod reservations;
 pub mod sales;
 pub mod settlement;
 use liveventas_domain::{Member, Subscription, Tenant, TenantName, Uuid};

@@ -10,7 +10,7 @@ Generadas con el flujo local de Spec Kit desde la especificación y el gate de
 
 ## US1 — Retención
 
-- [ ] T009-C Ampliar la migración aditiva y las transacciones de inventario para HELD, cuota y reconciliación transparente. Probar carrera entre venta y reserva por el último stock, expiración sin pago, aislamiento SQL, rollback y reintentos en PostgreSQL local.
+- [x] T009-C Ampliar la migración aditiva y las transacciones de inventario para HELD, cuota y reconciliación transparente. Probar carrera entre venta y reserva por el último stock, expiración sin pago, aislamiento SQL, rollback y reintentos en PostgreSQL local.
 
 ## US2 — Cobro, resolución y TTL
 
