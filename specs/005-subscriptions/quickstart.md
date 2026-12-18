@@ -197,3 +197,10 @@ registra el estado, el actor PostgreSQL y el instante.
 stack sintético aislado. El [informe del simulacro](pilot-local.md) incluye
 la carga HTTPS, la confirmación por Mailpit, el acceso al CSV, la restauración,
 las mediciones del build y los umbrales de costos.
+
+## Revisión de T013-B
+
+La [revisión de privacidad y avisos](privacy-pilot.md) explica el tratamiento
+de datos y contiene los borradores para cuenta y compradores. El
+[gate 005](gate-review.md) registra el resultado de la demo sintética local y
+las condiciones pendientes para un piloto externo.

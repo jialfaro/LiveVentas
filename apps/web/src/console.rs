@@ -438,8 +438,13 @@ pub fn Console() -> impl IntoView {
             <p role="status" aria-live="polite" id="feedback">{move || if busy.get() { "Cargando…".into() } else { message.get() }}</p>
             <Show when=move || !authenticated.get() fallback=|| ()>
                 <h1>{move || if location.pathname.get()=="/registro" { "Crear cuenta" } else { "Iniciar sesión" }}</h1>
+                <Show when=move || location.pathname.get()=="/registro">
+                    <p id="signup-data-notice" class="notice">"Usamos tu correo para confirmar la cuenta y permitirte iniciar sesión."</p>
+                </Show>
                 <form on:submit=submit_auth>
-                    <label for="email">"Correo electrónico"</label><input id="email" type="email" autocomplete="email" required maxlength="254" prop:value=move || email.get() on:input=move |ev|email.set(event_target_value(&ev))/>
+                    <label for="email">"Correo electrónico"</label><input id="email" type="email" autocomplete="email" required maxlength="254"
+                        aria-describedby=move || (location.pathname.get()=="/registro").then_some("signup-data-notice")
+                        prop:value=move || email.get() on:input=move |ev|email.set(event_target_value(&ev))/>
                     <Show when=move || !registered.get() fallback=move || view! {
                         <label for="confirm-code">"Código de confirmación"</label><input id="confirm-code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="8" required prop:value=move || code.get() on:input=move |ev|code.set(event_target_value(&ev))/>
                     }>

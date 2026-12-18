@@ -22,6 +22,19 @@ fn browser_login_onboarding_selection_logout_and_cross_tenant_denial() {
         "/window/rect",
         Some(json!({"width":1280,"height":900})),
     );
+    driver.navigate("/registro");
+    assert!(driver
+        .text("#signup-data-notice")
+        .contains("confirmar la cuenta"));
+    let email = driver.wait("#email");
+    assert_eq!(
+        driver.call(
+            "GET",
+            &format!("/element/{email}/attribute/aria-describedby"),
+            None
+        ),
+        "signup-data-notice"
+    );
     driver.login(&email_a, &password_a);
     assert!(driver.text("main").contains("Aún no tienes tiendas"));
     driver.click("nav a[href='/onboarding']");

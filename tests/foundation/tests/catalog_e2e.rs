@@ -118,6 +118,10 @@ fn store_catalog_and_customer_reuse_work_in_desktop_and_mobile() {
     assert!(rect["x"].as_f64().unwrap() + rect["width"].as_f64().unwrap() <= 390.0);
     mobile.click("nav a[href$='/clientes']");
     mobile.wait("#empty-customers");
+    mobile.wait("fieldset[aria-describedby='customer-data-notice']");
+    assert!(mobile
+        .text("#customer-data-notice")
+        .contains("solo si hace falta"));
     let label = mobile.wait("label[for='customer-alias']");
     mobile.call("POST", &format!("/element/{label}/click"), Some(json!({})));
     let active = mobile.call("GET", "/element/active", None);

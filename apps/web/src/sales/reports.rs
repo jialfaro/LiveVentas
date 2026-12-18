@@ -148,7 +148,8 @@ pub(super) fn Reports(work: Workspace, page: RwSignal<View>) -> impl IntoView {
                                 if report.payment_entries==1 { "cobro" } else { "cobros" })}</dd></div>
                         <div><dt>"Pedidos pendientes"</dt><dd id="report-pending">{report.pending_orders}</dd></div>
                     </dl>
-                    <button id="prepare-sales-csv" class="secondary" type="button"
+                    <p id="sales-csv-notice" class="notice">"El CSV incluye alias de compradores. Guárdalo en un lugar de acceso restringido a tu tienda."</p>
+                    <button id="prepare-sales-csv" class="secondary" type="button" aria-describedby="sales-csv-notice"
                         disabled=move || work.busy.get()
                         on:click=move |_| work.run(state.export(false))>"Preparar CSV de pedidos"</button>
                 </section>
@@ -157,7 +158,7 @@ pub(super) fn Reports(work: Workspace, page: RwSignal<View>) -> impl IntoView {
         {move || state.download.with(|download| download.as_ref().map(|download| view! {
             <div class="commerce-actions">
                 <a id="download-sales-csv" href=download.url.clone() download=download.filename.clone()
-                    rel="noopener">"Descargar CSV · página "{download.number}</a>
+                    aria-describedby="sales-csv-notice" rel="noopener">"Descargar CSV · página "{download.number}</a>
                 {download.cursor.is_some().then(|| view! {
                     <button class="secondary" type="button" disabled=move || work.busy.get()
                         on:click=move |_| work.run(state.export(true))>"Preparar siguiente página"</button>

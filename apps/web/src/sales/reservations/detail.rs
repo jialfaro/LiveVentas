@@ -1,5 +1,6 @@
 use super::*;
 use crate::sales::orders::method_name;
+use crate::sales::PAYMENT_REFERENCE_GUIDANCE;
 use liveventas_contracts::{
     reservations::{
         CancelReservationRequest, ConfirmReservationRequest, RefundReceiptResponse,
@@ -316,7 +317,9 @@ fn CashForm(state: ReservationsState, kind: CashKind, owner: bool) -> impl IntoV
                 </select>
                 <label for=reference_id>"Referencia (opcional)"</label>
                 <input id=reference_id maxlength="120" prop:value=move || reference.get()
+                    aria-describedby=format!("{reference_id}-notice")
                     on:input=move |ev| { reference.set(event_target_value(&ev)); accepted.set(false); } />
+                <p id=format!("{reference_id}-notice") class="notice">{PAYMENT_REFERENCE_GUIDANCE}</p>
                 {refund.then(|| view! {
                     <label for="accept-external-refund" class="check">
                         <input id="accept-external-refund" type="checkbox" required

@@ -21,6 +21,9 @@ use orders::{Orders, OrdersState};
 use reports::Reports;
 use reservations::{Reservations, ReservationsState};
 
+const PAYMENT_REFERENCE_GUIDANCE: &str =
+    "Si necesitas una referencia, usa solo el identificador de la operación. Mantén las claves y datos bancarios fuera del registro.";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
     Checkout,

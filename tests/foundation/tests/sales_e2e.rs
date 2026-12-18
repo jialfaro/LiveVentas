@@ -126,6 +126,7 @@ fn owner_and_seller_complete_a_live_sale_on_desktop_and_mobile() {
     desktop.wait("#fulfillment-blocked");
     assert!(desktop.elements("[data-stage]").is_empty());
     desktop.fill("#payment-amount", "19,80");
+    desktop.wait("#payment-reference[aria-describedby='payment-reference-notice']");
     desktop.fill("#payment-reference", "Referencia sintética");
     desktop.click("#save-payment");
     wait_text(&desktop, "#order-balance", "S/ 80.00");
@@ -191,7 +192,10 @@ fn owner_and_seller_complete_a_live_sale_on_desktop_and_mobile() {
     wait_text(&mobile, "#report-collected", "S/ 99.80");
     assert_eq!(mobile.text("#report-pending"), "0");
     mobile.click("#prepare-sales-csv");
-    let link = mobile.wait("#download-sales-csv");
+    let link = mobile.wait("#download-sales-csv[aria-describedby='sales-csv-notice']");
+    assert!(mobile
+        .text("#sales-csv-notice")
+        .contains("alias de compradores"));
     let filename = mobile.call("GET", &format!("/element/{link}/attribute/download"), None);
     assert!(filename.as_str().unwrap().ends_with("-p1.csv"));
     let href = mobile.call("GET", &format!("/element/{link}/attribute/href"), None);
@@ -341,6 +345,7 @@ fn owner_manages_reservations_from_the_sales_workspace() {
     assert!(browser
         .text("#reservation-review")
         .contains("conserva el stock"));
+    browser.wait("#refund-reference[aria-describedby='refund-reference-notice']");
     browser.fill("#refund-amount", "10");
     let refund = browser.elements("#save-refund").remove(0);
     assert_eq!(

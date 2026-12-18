@@ -46,8 +46,13 @@ y sentencias PostgreSQL del rol comercial en la ventana de carga.
 El respaldo lógico de esa base se restaura en una base nueva del mismo
 PostgreSQL aislado. La comprobación compara tablas y aplica las políticas RLS
 restauradas. Las cuotas publicadas por los proveedores se contrastan con el
-simulacro local. T013-A quedó verificada. El siguiente incremento, T013-B,
-cubre privacidad, avisos y la decisión de publicación. [Resultados](pilot-local.md).
+simulacro local. T013-A quedó verificada. [Resultados](pilot-local.md).
+
+T013-B documenta la revisión de privacidad, los avisos de cuenta y tienda,
+los textos de minimización en la interfaz y la decisión de conservar la demo
+local con datos sintéticos. La salida externa requiere cerrar sus condiciones
+y registrar la autorización. [Privacidad y avisos](privacy-pilot.md) ·
+[Gate 005](gate-review.md).
 
 ## Contexto técnico
 

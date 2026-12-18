@@ -19,3 +19,5 @@ de 004. Se marcan tras ejecutar su evidencia.
 
 - [x] T013-A Probar restauración, correo y gestión de accesos, exportación, carga y controles de costos con datos sintéticos. [Resultados](pilot-local.md).
 - [ ] T013-B Revisar privacidad y avisos, documentar gate y resolver la aprobación específica antes de publicar o desplegar.
+  - [x] Revisar datos y avisos, comprobar los textos de la interfaz y registrar la decisión para la demo local. [Privacidad](privacy-pilot.md) · [Gate](gate-review.md).
+  - [ ] Cerrar las condiciones externas y registrar la autorización específica del propietario antes de publicar o desplegar.

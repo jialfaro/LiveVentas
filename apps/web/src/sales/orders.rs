@@ -304,7 +304,9 @@ fn OrderDetail(state: OrdersState) -> impl IntoView {
                             </select>
                             <label for="payment-reference">"Referencia (opcional)"</label>
                             <input id="payment-reference" maxlength="120" prop:value=move || reference.get()
+                                aria-describedby="payment-reference-notice"
                                 on:input=move |ev| reference.set(event_target_value(&ev))/>
+                            <p id="payment-reference-notice" class="notice">{PAYMENT_REFERENCE_GUIDANCE}</p>
                             <button id="save-payment">"Registrar cobro manual"</button>
                         </fieldset>
                     </form>

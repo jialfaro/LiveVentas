@@ -182,8 +182,9 @@ pub(crate) fn CustomerPanel(work: Workspace) -> impl IntoView {
         </form>
         <section class="commerce-form">
             <h2>"Nuevo cliente"</h2>
+            <p id="customer-data-notice" class="notice">"Usa el alias con el que coordinas el pedido. Añade el nombre o el contacto solo si hace falta para atenderlo."</p>
             <form on:submit=submit>
-                <fieldset disabled=move || work.busy.get()>
+                <fieldset aria-describedby="customer-data-notice" disabled=move || work.busy.get()>
                     <label for="customer-alias">"Alias"</label><input id="customer-alias" required maxlength="80" prop:value=move || alias.get() on:input=move |ev| {change(alias,key,ev); duplicate.set(None); }/>
                     <label for="customer-channel">"Canal"</label>
                     <select id="customer-channel" prop:value=move || channel.get() on:change=move |ev|{change(channel,key,ev); duplicate.set(None);}>{options()}</select>
