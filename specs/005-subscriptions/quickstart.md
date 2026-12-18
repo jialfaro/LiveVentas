@@ -38,3 +38,42 @@ cargo xtask verify-clean-foundation
 - `cargo xtask test-data-api` confirmó que las 26 tablas siguen privadas.
   `cargo audit --no-fetch` revisó 299 dependencias y terminó con los dos
   avisos de mantenimiento registrados en [004](../004-reservations/gate-review.md).
+
+## Validar el vencimiento
+
+El caso PostgreSQL `paid_period_expiration_serializes_quotas_and_preserves_existing_reservations`
+crea períodos sintéticos, mantiene bloqueada la tienda hasta que vence PRO
+y verifica la vuelta a FREE. Las altas de venta, variante y vendedor quedan
+sujetas a las cuotas de FREE. La reserva previa puede abonarse y confirmarse
+con el mismo cupo.
+
+```bash
+cargo test --locked -p liveventas-persistence --features native,test-support --test sales paid_period_expiration_serializes_quotas_and_preserves_existing_reservations
+cargo xtask test-data-api
+```
+
+La base local habitual conservó 287 suscripciones, 287 contadores de miembros
+y 112 contadores mensuales de pedidos al aplicar
+`202612180005_subscription_periods.sql`. Dos ejecuciones de
+`cargo xtask migrate-foundation` verificaron las once migraciones. La nueva
+SHA-256 es `ede6d21b9d812970c467c2b3c8588594670c8f1f9ab36d7922fa663647ddcad6`.
+
+## Evidencia de T011-B
+
+- `cargo xtask verify-clean-foundation` pasó en `liveventas-clean-47008b4d`
+  con 46 pruebas PostgreSQL, HTTPS y los recorridos Chrome en escritorio y
+  móvil. HTTPS comprobó una tienda con PRO vigente y su proyección FREE
+  después de vencer el último período iniciado.
+- La prueba PostgreSQL cubrió BUSINESS vigente, un período futuro, altas
+  concurrentes que esperaban un bloqueo durante el vencimiento de PRO y una
+  reserva confirmada después de la vuelta a FREE. También verificó que una
+  identidad ajena queda sin acceso y que OWNER carece de permisos SQL para
+  registrar períodos.
+- `cargo xtask test-data-api` comprobó 27 tablas y una vista privadas.
+  Pasaron las restricciones de PostgreSQL, OpenAPI, el test de dominio,
+  Clippy de persistencia y Worker Wasm, formato y las guardas.
+
+Una ejecución intermedia recibió respuestas no JSON en la suite de catálogo.
+Se añadió el estado HTTP al diagnóstico, omitiendo el cuerpo y la consulta.
+El arranque limpio final pasó con esta revisión. La verificación fue local
+y CI Linux queda pendiente.

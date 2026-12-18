@@ -9,8 +9,12 @@
   actualiza los miembros tras añadir un vendedor.
 - **Bajada de plan.** Mantener el uso real por encima del límite y mostrar cero
   cupos disponibles. Las operaciones sobre pedidos existentes y la reducción de
-  variantes quedan disponibles. La expiración del plan se evaluará con tiempo de
-  PostgreSQL y las escrituras compartirán el lock que protege sus cuotas.
+  variantes quedan disponibles. El último período iniciado rige hasta su fin
+  exclusivo, medido con el reloj de PostgreSQL. Un período nuevo sustituye al
+  anterior. Cuando vence, se aplica FREE aunque un período anterior todavía
+  tenga una fecha de fin posterior. Un período futuro entra en vigor al empezar.
+  Las escrituras de cuota comparten el lock de comercio de la tienda y comprueban
+  el límite vigente en la sentencia que utiliza el cupo.
 - **Planes comerciales.** FREE sigue asignado en el alta. Los valores de PRO y
   BUSINESS se toman del [modelo comercial](../../docs/business-model.md) para
   la implementación posterior de períodos. La activación será manual, respaldada

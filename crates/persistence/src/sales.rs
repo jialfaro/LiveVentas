@@ -208,9 +208,8 @@ async fn sale_channel(
 async fn load_quota(tx: &Transaction<'_>, tenant: &str, month: String) -> StoreResult<OrderQuota> {
     let rows = tx
         .query_typed(
-            "SELECT coalesce((SELECT p.max_orders FROM liveventas_private.subscriptions s
-          JOIN liveventas_private.plans p ON p.code=s.plan_code
-          WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'),0) AS max_orders,
+            "SELECT coalesce((SELECT s.max_orders FROM liveventas_private.effective_subscriptions s
+          WHERE s.tenant_id=$1::uuid),0) AS max_orders,
          coalesce((SELECT u.used FROM liveventas_private.order_usage u
           WHERE u.tenant_id=$1::uuid AND u.month_start=$2::date),0) AS used",
             &[(&tenant, Type::TEXT), (&month, Type::TEXT)],
@@ -227,30 +226,23 @@ async fn load_quota(tx: &Transaction<'_>, tenant: &str, month: String) -> StoreR
 
 async fn use_quota(tx: &Transaction<'_>, tenant: &str) -> StoreResult<()> {
     let month = order_month(tx).await?;
-    lock(tx, &["order-capacity", tenant, &month]).await?;
-    let quota = load_quota(tx, tenant, month).await?;
-    if quota.used >= quota.max_orders {
-        return Err(StoreError::Capacity);
-    }
-    let next = quota.used + 1;
-    let statement = if quota.used > 0 {
-        "UPDATE liveventas_private.order_usage SET used=$3 WHERE tenant_id=$1::uuid AND month_start=$2::date RETURNING used"
-    } else {
-        "INSERT INTO liveventas_private.order_usage(tenant_id,month_start,used) VALUES($1::uuid,$2::date,$3) RETURNING used"
-    };
-    let rows = tx
-        .query_typed(
-            statement,
-            &[
-                (&tenant, Type::TEXT),
-                (&quota.month_start, Type::TEXT),
-                (&next, Type::INT4),
-            ],
+    // El límite se comprueba en la misma sentencia que consume el cupo.
+    let used = tx
+        .query_typed_opt(
+            "WITH allowance AS (
+                SELECT max_orders FROM liveventas_private.effective_subscriptions WHERE tenant_id=$1::uuid
+             )
+             INSERT INTO liveventas_private.order_usage AS u (tenant_id,month_start,used)
+             SELECT $1::uuid,$2::date,1 FROM allowance WHERE max_orders>0
+             ON CONFLICT (tenant_id,month_start) DO UPDATE SET used=u.used+1
+             WHERE u.used<(SELECT max_orders FROM allowance)
+             RETURNING used",
+            &[(&tenant, Type::TEXT), (&month, Type::TEXT)],
         )
         .await
         .map_err(db)?;
-    if rows.len() != 1 {
-        return Err(StoreError::Forbidden);
+    if used.is_none() {
+        return Err(StoreError::Capacity);
     }
     Ok(())
 }

@@ -10,7 +10,7 @@ use liveventas_application::{
     reservations::{ReservationOrder, ReservationSettingsStore, ReservationStore},
     sales::{ConfirmSale, OrderPage, SaleActor, SalesStore},
     settlement::{ChangeFulfillment, RecordPayment, SettlementStore},
-    StoreError,
+    AddSeller, StoreError, TenancyStore,
 };
 use liveventas_domain::{
     catalog::{PriceMinor, ProductName, Sku, VariantLabel},
@@ -1679,4 +1679,179 @@ async fn subscription_usage_preserves_excess_and_ignores_prior_months() {
         ),
         (31, 30, 0)
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn paid_period_expiration_serializes_quotas_and_preserves_existing_reservations() {
+    use liveventas_persistence::tenancy::PgTenancy;
+    use sha2::{Digest, Sha256};
+
+    let shop = tenant().await;
+    seller(shop);
+    admin(&format!(
+        "INSERT INTO liveventas_private.subscription_periods(tenant_id,plan_code,starts_at,ends_at)
+         VALUES('{shop}','BUSINESS',now()-interval '1 day',now()+interval '1 day'),
+               ('{shop}','PRO',now()+interval '2 days',now()+interval '1 month');"
+    ));
+    let mut setup = connect().await;
+    let buyer = customer(&mut setup, shop).await;
+    let item = variant(&mut setup, shop, "VIGENCIA-00", 2).await;
+    for index in 1..20 {
+        variant(&mut setup, shop, &format!("VIGENCIA-{index:02}"), 1).await;
+    }
+    let held = PgSales::new(&mut setup)
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap();
+    let reservation = held.detail.order.id;
+    assert_eq!(
+        PgTenancy::new(&mut setup)
+            .subscription_usage(user(3), shop)
+            .await
+            .unwrap()
+            .plan_code,
+        "BUSINESS"
+    );
+    admin(&format!(
+        "UPDATE liveventas_private.order_usage SET used=30 WHERE tenant_id='{shop}'"
+    ));
+
+    let mut checkout = connect().await;
+    let mut catalog = connect().await;
+    let mut members = connect().await;
+    let mut sales = PgSales::new(&mut checkout);
+    let mut stock = PgCatalog::new(&mut catalog);
+    let mut tenancy = PgTenancy::new(&mut members);
+    let add = |target| AddSeller {
+        user: user(1),
+        tenant: shop,
+        target,
+        key: Uuid::new_v4(),
+        request_id: Uuid::new_v4(),
+    };
+
+    let tx = begin_identity(&mut setup, user(1)).await.unwrap();
+    let mut digest = Sha256::new();
+    for field in ["commerce", &shop.to_string()] {
+        digest.update((field.len() as u64).to_be_bytes());
+        digest.update(field.as_bytes());
+    }
+    let lock_id = i64::from_be_bytes(digest.finalize()[..8].try_into().unwrap());
+    tx.query_one("SELECT pg_advisory_xact_lock($1)", &[&lock_id])
+        .await
+        .unwrap();
+    admin(&format!(
+        "INSERT INTO liveventas_private.subscription_periods(tenant_id,plan_code,starts_at,ends_at)
+         VALUES('{shop}','PRO',now()-interval '1 hour',now()+interval '1.4 seconds')"
+    ));
+    let plan = tenancy.subscription(user(1), shop).await.unwrap();
+    assert_eq!((plan.plan_code.as_str(), plan.price_minor), ("PRO", 4900));
+    let pending_variant = CreateVariant {
+        actor: catalog_actor(shop),
+        id: Uuid::new_v4(),
+        product: ProductTarget::New {
+            id: Uuid::new_v4(),
+            name: ProductName::new("Alta fuera de vigencia").unwrap(),
+        },
+        input: VariantInput {
+            sku: Sku::new("VIGENCIA-EXTRA").unwrap(),
+            size: VariantLabel::new("M").unwrap(),
+            color: VariantLabel::new("Azul").unwrap(),
+            price: PriceMinor::new(4000).unwrap(),
+        },
+    };
+    let (order, variant, member, ()) = tokio::join!(
+        sales.confirm(sale(shop, user(1), buyer, &[(item, 1)])),
+        stock.create_variant(pending_variant),
+        tenancy.add_seller(add(user(2))),
+        async move {
+            tx.query_one(
+                "SELECT pg_sleep_until((SELECT ends_at FROM liveventas_private.subscription_periods
+                 WHERE tenant_id=$1::text::uuid AND starts_at<=statement_timestamp()
+                 ORDER BY starts_at DESC LIMIT 1)+interval '50 milliseconds')",
+                &[&shop.to_string()],
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        },
+    );
+    check_error(order, StoreError::Capacity);
+    check_error(variant, StoreError::Capacity);
+    check_error(member, StoreError::Capacity);
+
+    let current = tenancy.subscription_usage(user(3), shop).await.unwrap();
+    assert_eq!(current.plan_code, "FREE");
+    assert_eq!(
+        (current.variants.used(), current.variants.limit()),
+        (20, 20)
+    );
+    assert_eq!((current.orders.used(), current.orders.limit()), (30, 30));
+    assert_eq!((current.members.used(), current.members.limit()), (2, 1));
+    let view = stock
+        .list_variants(
+            user(3),
+            shop,
+            VariantSearch {
+                page: CatalogPage {
+                    after: Uuid::nil(),
+                    limit: 21,
+                },
+                active: true,
+                query: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((view.items.len(), view.max_variants), (20, 20));
+    assert_eq!(reservation_stock(shop, item), "2|1");
+
+    sales
+        .record_reservation_payment(
+            charge(operator(shop, user(3)), reservation, 4990),
+            PaymentIntent::Regular,
+        )
+        .await
+        .unwrap();
+    let confirmed = sales
+        .confirm_reservation(ReservationOrder {
+            actor: operator(shop, user(3)),
+            order: reservation,
+        })
+        .await
+        .unwrap();
+    assert_eq!(confirmed.detail.order.commercial_status, "CONFIRMED");
+    assert_eq!(reservation_stock(shop, item), "1|0");
+    assert_eq!(
+        tenancy
+            .subscription_usage(user(3), shop)
+            .await
+            .unwrap()
+            .orders
+            .used(),
+        30
+    );
+
+    let outsider = begin_identity(&mut setup, user(2)).await.unwrap();
+    let row = outsider
+        .query_one(
+            "SELECT (SELECT count(*) FROM liveventas_private.subscription_periods WHERE tenant_id=$1::text::uuid),
+                    (SELECT count(*) FROM liveventas_private.effective_subscriptions WHERE tenant_id=$1::text::uuid)",
+            &[&shop.to_string()],
+        )
+        .await
+        .unwrap();
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (0, 0));
+    outsider.commit().await.unwrap();
+    let owner = begin_identity(&mut setup, user(1)).await.unwrap();
+    let result = owner
+        .execute(
+            "INSERT INTO liveventas_private.subscription_periods(tenant_id,plan_code,starts_at,ends_at)
+             VALUES($1::text::uuid,'PRO',now(),now()+interval '1 month')",
+            &[&shop.to_string()],
+        )
+        .await
+        .unwrap_err();
+    code(result, "42501");
+    owner.rollback().await.unwrap();
 }

@@ -197,10 +197,26 @@ fn tenant_creation_is_atomic_idempotent_and_isolated() {
         .status,
         403
     );
+    let other = create(&a, uuid::Uuid::new_v4(), json!({"name":"Segunda tienda"}));
+    assert_eq!(other.status, 201);
+    let other_id: uuid::Uuid = serde_json::from_value(other.body["id"].clone()).unwrap();
+    let subscription_path = format!("/v1/tenants/{other_id}/subscription");
+    let usage_path = format!("{subscription_path}?include=usage");
+    support::fixture_subscription_period(other_id, false);
+    let active = a.call("GET", &usage_path, None);
+    assert_eq!(active.status, 200);
+    assert_eq!(active.body["plan_code"], "PRO");
+    assert_eq!(active.body["orders"]["limit"], 1000);
+    support::fixture_subscription_period(other_id, true);
+    let expired = a.call("GET", &usage_path, None);
+    assert_eq!(expired.status, 200);
+    assert_eq!(expired.body["plan_code"], "FREE");
+    assert_eq!(expired.body["orders"]["limit"], 30);
     assert_eq!(
-        create(&a, uuid::Uuid::new_v4(), json!({"name":"Segunda tienda"})).status,
-        201
+        a.call("GET", &subscription_path, None).body["plan_code"],
+        "FREE"
     );
+    assert_eq!(b.call("GET", &usage_path, None).status, 404);
     assert_eq!(a.call("GET", "/v1/tenants?limit=0", None).status, 400);
     assert_eq!(
         a.call("GET", "/v1/tenants?cursor=invalid", None).status,

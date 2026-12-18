@@ -77,9 +77,7 @@ async fn begin<'a>(
     operation: &str,
     hash: &str,
 ) -> StoreResult<(Transaction<'a>, Option<Row>)> {
-    let tx = if operation == "ADJUST_STOCK" {
-        begin_commerce(client, actor.user, actor.tenant).await?
-    } else {
+    let tx = if operation == "CREATE_CUSTOMER" {
         let tx = crate::begin_identity(client, actor.user)
             .await
             .map_err(db)?;
@@ -87,6 +85,8 @@ async fn begin<'a>(
             .await
             .map_err(db)?;
         tx
+    } else {
+        begin_commerce(client, actor.user, actor.tenant).await?
     };
     lock(
         &tx,
@@ -147,13 +147,22 @@ async fn check_role(
 }
 async fn capacity(tx: &Transaction<'_>, tenant: Uuid) -> StoreResult<()> {
     lock(tx, &["catalog-capacity", &tenant.to_string()]).await?;
-    let rows=tx.query_typed("SELECT p.max_variants,(SELECT count(*) FROM liveventas_private.variants v WHERE v.tenant_id=s.tenant_id AND v.active) AS used FROM liveventas_private.subscriptions s JOIN liveventas_private.plans p ON p.code=s.plan_code WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'",&[(&tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
+    let rows=tx.query_typed("SELECT s.max_variants,(SELECT count(*) FROM liveventas_private.variants v WHERE v.tenant_id=s.tenant_id AND v.active) AS used FROM liveventas_private.effective_subscriptions s WHERE s.tenant_id=$1::uuid",&[(&tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
     let row = rows.first().ok_or(StoreError::NotFound)?;
     if row.get::<_, i64>("used") >= i64::from(row.get::<_, i32>("max_variants")) {
         return Err(StoreError::Capacity);
     }
     Ok(())
 }
+
+// Ambas sentencias reciben el tenant en $2 y comprueban la vigencia al escribir.
+const VARIANT_ROOM: &str = "EXISTS (
+    SELECT 1 FROM liveventas_private.effective_subscriptions s
+    WHERE s.tenant_id=$2::uuid AND s.max_variants>(
+        SELECT count(*) FROM liveventas_private.variants v WHERE v.tenant_id=s.tenant_id AND v.active
+    )
+)";
+
 fn select_variant() -> String {
     format!(
         r#"SELECT v.id::text AS variant_id,p.id::text AS product_id,
@@ -347,9 +356,8 @@ impl CatalogStore for PgCatalog<'_> {
             .query_typed(
                 "SELECT (SELECT count(*) FROM liveventas_private.variants v
                        WHERE v.tenant_id=$1::uuid AND v.active) AS used,
-                    coalesce((SELECT p.max_variants FROM liveventas_private.subscriptions s
-                       JOIN liveventas_private.plans p ON p.code=s.plan_code
-                       WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'),0) AS max_variants",
+                    coalesce((SELECT s.max_variants FROM liveventas_private.effective_subscriptions s
+                       WHERE s.tenant_id=$1::uuid),0) AS max_variants",
                 &[(&tenant, Type::TEXT)],
             )
             .await
@@ -422,7 +430,26 @@ impl CatalogStore for PgCatalog<'_> {
                 return Err(StoreError::NotFound);
             }
         }
-        tx.query_typed("INSERT INTO liveventas_private.variants(id,tenant_id,product_id,sku,size,color,price_minor) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7)",&[(&command.id.to_string(),Type::TEXT),(&command.actor.tenant.to_string(),Type::TEXT),(&product.to_string(),Type::TEXT),(&command.input.sku.as_str(),Type::TEXT),(&command.input.size.as_str(),Type::TEXT),(&command.input.color.as_str(),Type::TEXT),(&command.input.price.get(),Type::INT8)]).await.map_err(db)?;
+        let query = format!(
+            "INSERT INTO liveventas_private.variants(id,tenant_id,product_id,sku,size,color,price_minor)
+             SELECT $1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7 WHERE {VARIANT_ROOM}
+             RETURNING id"
+        );
+        tx.query_typed_opt(
+            &query,
+            &[
+                (&command.id.to_string(), Type::TEXT),
+                (&command.actor.tenant.to_string(), Type::TEXT),
+                (&product.to_string(), Type::TEXT),
+                (&command.input.sku.as_str(), Type::TEXT),
+                (&command.input.size.as_str(), Type::TEXT),
+                (&command.input.color.as_str(), Type::TEXT),
+                (&command.input.price.get(), Type::INT8),
+            ],
+        )
+        .await
+        .map_err(db)?
+        .ok_or(StoreError::Capacity)?;
         tx.query_typed("INSERT INTO liveventas_private.inventory(tenant_id,variant_id) VALUES($1::uuid,$2::uuid)",&[(&command.actor.tenant.to_string(),Type::TEXT),(&command.id.to_string(),Type::TEXT)]).await.map_err(db)?;
         #[cfg(feature = "test-support")]
         if self.fail_after_write {
@@ -456,10 +483,26 @@ impl CatalogStore for PgCatalog<'_> {
             if command.active {
                 capacity(&tx, command.actor.tenant).await?;
             }
-            let rows=tx.query_typed("UPDATE liveventas_private.variants SET active=$3 WHERE tenant_id=$1::uuid AND id=$2::uuid RETURNING active",&[(&command.actor.tenant.to_string(),Type::TEXT),(&command.variant.to_string(),Type::TEXT),(&command.active,Type::BOOL)]).await.map_err(db)?;
-            if rows.len() != 1 {
-                return Err(StoreError::Forbidden);
-            }
+            let query = format!(
+                "UPDATE liveventas_private.variants SET active=$3
+                 WHERE id=$1::uuid AND tenant_id=$2::uuid AND (NOT $3 OR {VARIANT_ROOM})
+                 RETURNING active"
+            );
+            tx.query_typed_opt(
+                &query,
+                &[
+                    (&command.variant.to_string(), Type::TEXT),
+                    (&command.actor.tenant.to_string(), Type::TEXT),
+                    (&command.active, Type::BOOL),
+                ],
+            )
+            .await
+            .map_err(db)?
+            .ok_or(if command.active {
+                StoreError::Capacity
+            } else {
+                StoreError::Forbidden
+            })?;
             audit(&tx, command.actor, op).await?;
         }
         let result = get_variant(&tx, command.actor.tenant, command.variant, false).await?;

@@ -1,5 +1,5 @@
 //! Transacciones completas con identidad verificada, locks y rol runtime mínimo.
-use crate::transaction::{order_month, read_member};
+use crate::transaction::{begin_commerce, order_month, read_member};
 use liveventas_application::{AddSeller, CreateTenant, StoreError, StoreResult, TenancyStore};
 use liveventas_domain::{
     billing::{QuotaUsage, SubscriptionUsage},
@@ -152,7 +152,7 @@ impl TenancyStore for PgTenancy<'_> {
         let tx = crate::begin_identity(self.client, user).await.map_err(db)?;
         limits(&tx).await?;
         get_tenant(&tx, tenant).await?;
-        let rows = tx.query_typed("SELECT s.plan_code,p.price_minor,p.max_members,c.active_members FROM liveventas_private.subscriptions s JOIN liveventas_private.plans p ON p.code=s.plan_code JOIN liveventas_private.member_capacity c ON c.tenant_id=s.tenant_id WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'", &[(&tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
+        let rows = tx.query_typed("SELECT s.plan_code,s.price_minor,s.max_members,c.active_members FROM liveventas_private.effective_subscriptions s JOIN liveventas_private.member_capacity c ON c.tenant_id=s.tenant_id WHERE s.tenant_id=$1::uuid", &[(&tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
         let row = rows.first().ok_or(StoreError::NotFound)?;
         let result = Subscription {
             tenant_id: tenant,
@@ -173,16 +173,15 @@ impl TenancyStore for PgTenancy<'_> {
         let month = order_month(&tx).await?;
         let row = tx
             .query_typed_opt(
-                "SELECT p.code,p.price_minor,p.max_variants,p.max_orders,p.max_members,
+                "SELECT s.plan_code,s.price_minor,s.max_variants,s.max_orders,s.max_members,
                         c.active_members,coalesce(u.used,0) AS used_orders,
                         (SELECT count(*) FROM liveventas_private.variants v
                          WHERE v.tenant_id=s.tenant_id AND v.active) AS active_variants
-                 FROM liveventas_private.subscriptions s
-                 JOIN liveventas_private.plans p ON p.code=s.plan_code
+                 FROM liveventas_private.effective_subscriptions s
                  JOIN liveventas_private.member_capacity c ON c.tenant_id=s.tenant_id
                  LEFT JOIN liveventas_private.order_usage u
                    ON u.tenant_id=s.tenant_id AND u.month_start=$2::date
-                 WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'",
+                 WHERE s.tenant_id=$1::uuid",
                 &[(&tenant.to_string(), Type::TEXT), (&month, Type::TEXT)],
             )
             .await
@@ -194,7 +193,7 @@ impl TenancyStore for PgTenancy<'_> {
         };
         let result = SubscriptionUsage {
             tenant_id: tenant,
-            plan_code: row.get("code"),
+            plan_code: row.get("plan_code"),
             price_minor: row.get("price_minor"),
             order_month_start: month,
             variants: quota(row.get("active_variants"), "max_variants")?,
@@ -208,10 +207,7 @@ impl TenancyStore for PgTenancy<'_> {
         Ok(result)
     }
     async fn add_seller(&mut self, command: AddSeller) -> StoreResult<Member> {
-        let tx = crate::begin_identity(self.client, command.user)
-            .await
-            .map_err(db)?;
-        limits(&tx).await?;
+        let tx = begin_commerce(self.client, command.user, command.tenant).await?;
         let own = get_tenant(&tx, command.tenant).await?;
         if own.role != "OWNER" {
             return Err(StoreError::Forbidden);
@@ -230,16 +226,19 @@ impl TenancyStore for PgTenancy<'_> {
                 user_id: command.target,
             });
         }
-        let rows = tx.query_typed("SELECT p.max_members FROM liveventas_private.subscriptions s JOIN liveventas_private.plans p ON p.code=s.plan_code WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'", &[(&command.tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
+        let rows = tx.query_typed("SELECT max_members FROM liveventas_private.effective_subscriptions WHERE tenant_id=$1::uuid", &[(&command.tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
         let max: i32 = rows.first().ok_or(StoreError::NotFound)?.get(0);
         if remaining_capacity(count, max).unwrap_or(0) == 0 {
             return Err(StoreError::Capacity);
         }
         tx.query_typed("INSERT INTO liveventas_private.memberships(tenant_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'SELLER','ACTIVE')", &[(&command.tenant.to_string(),Type::TEXT),(&command.target.to_string(),Type::TEXT)]).await.map_err(db)?;
-        let updated=tx.query_typed("UPDATE liveventas_private.member_capacity SET active_members=active_members+1 WHERE tenant_id=$1::uuid RETURNING active_members", &[(&command.tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
-        if updated.len() != 1 || updated[0].get::<_, i32>(0) != count + 1 {
-            return Err(StoreError::Forbidden);
-        }
+        tx.query_typed_opt(
+            "UPDATE liveventas_private.member_capacity c SET active_members=active_members+1
+             FROM liveventas_private.effective_subscriptions s
+             WHERE c.tenant_id=$1::uuid AND s.tenant_id=c.tenant_id AND c.active_members<s.max_members
+             RETURNING c.active_members",
+            &[(&command.tenant.to_string(), Type::TEXT)],
+        ).await.map_err(db)?.ok_or(StoreError::Capacity)?;
         audit(
             &tx,
             command.tenant,

@@ -11,6 +11,10 @@ actuales. El contrato original de suscripción permanece disponible para los
 clientes existentes. T011-A quedó verificada en PostgreSQL, HTTPS y Chrome
 locales. [Resultados](quickstart.md).
 
+T011-B unifica la lectura del plan y sus límites efectivos. Al vencer el
+último período iniciado, la tienda vuelve a FREE y conserva el consumo y
+los pedidos previos. PostgreSQL y HTTPS ya verificaron la transición.
+
 ## Contexto técnico
 
 | Capa | Tecnología y alcance |
@@ -37,7 +41,9 @@ El piloto externo exige MFA y aprobación de alojamiento y despliegue.
   para obtener el uso consistente con los límites.
 - `crates/contracts/src/`, `contracts/openapi.json`, `apps/api/src/tenants.rs`
   y `apps/web/src/console.rs` para la lectura privada y la pantalla de tienda.
-- Migraciones, módulo de operador y panel administrativo en incrementos posteriores.
+- Migración de períodos, proyección del plan efectivo y verificación de cuotas
+  al escribir en T011-B.
+- Módulo de operador y panel administrativo en T012.
 
 ## Secuencia
 

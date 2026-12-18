@@ -33,7 +33,14 @@ pub fn request(url: &str, method: &str, headers: &[(&str, String)], body: Option
         body: if raw.body.trim().is_empty() {
             Value::Null
         } else {
-            serde_json::from_str(&raw.body).expect("Respuesta JSON requerida")
+            serde_json::from_str(&raw.body).unwrap_or_else(|error| {
+                let url = url::Url::parse(url).unwrap();
+                panic!(
+                    "Se esperaba JSON en {method} {} (HTTP {}): {error}",
+                    url.path(),
+                    raw.status
+                )
+            })
         },
     };
     validate_public_contract(url, method, body, &reply);
@@ -422,7 +429,7 @@ pub fn fixture_expire(tenant: uuid::Uuid, first: uuid::Uuid, second: uuid::Uuid)
            RETURNING o.id
          ) SELECT count(*) FROM expired"
     );
-    assert_eq!(reservation_fixture_query(&sql).trim(), "2");
+    assert_eq!(synthetic_fixture_query(&sql).trim(), "2");
 }
 
 #[allow(dead_code)] // La suite Chrome coteja el historial de su propia tienda sintética.
@@ -438,10 +445,33 @@ pub fn fixture_reservation_audit(tenant: uuid::Uuid) -> Value {
            GROUP BY a.event_type
          ) events"
     );
-    serde_json::from_str(&reservation_fixture_query(&sql)).unwrap()
+    serde_json::from_str(&synthetic_fixture_query(&sql)).unwrap()
 }
 
-fn reservation_fixture_query(sql: &str) -> String {
+#[allow(dead_code)] // Solo la suite HTTPS de tiendas necesita períodos sintéticos.
+pub fn fixture_subscription_period(tenant: uuid::Uuid, expired: bool) {
+    let (plan, starts, ends) = if expired {
+        (
+            "BUSINESS",
+            "now()-interval '2 hours'",
+            "now()-interval '1 hour'",
+        )
+    } else {
+        ("PRO", "now()-interval '1 day'", "now()+interval '1 day'")
+    };
+    let sql = format!(
+        "WITH seeded AS (
+            INSERT INTO liveventas_private.subscription_periods(tenant_id,plan_code,starts_at,ends_at)
+            SELECT t.id,'{plan}',{starts},{ends} FROM liveventas_private.tenants t
+            JOIN auth.users u ON u.id=t.created_by
+            WHERE t.id='{tenant}' AND u.email ~ '^foundation-[0-9a-f]{{32}}@example\\.test$'
+            RETURNING tenant_id
+         ) SELECT count(*) FROM seeded"
+    );
+    assert_eq!(synthetic_fixture_query(&sql).trim(), "1");
+}
+
+fn synthetic_fixture_query(sql: &str) -> String {
     let container = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER")
         .unwrap_or_else(|_| "supabase_db_liveventas-foundation-local".into());
     let output = Command::new("docker")
@@ -464,7 +494,7 @@ fn reservation_fixture_query(sql: &str) -> String {
         .unwrap();
     assert!(
         output.status.success(),
-        "Consulta de fixture de reservas falló"
+        "Consulta de fixture sintética falló"
     );
     String::from_utf8(output.stdout).unwrap()
 }
