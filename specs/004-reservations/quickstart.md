@@ -59,15 +59,36 @@ delimitó la validación del saldo anterior a la política de lectura de la
 fila por actualizar y se quitó un ciclo entre policies de pedido y línea.
 La última ejecución aislada y la regresión tras actualizar pasaron.
 
+## Evidencia de T009-D
+
+- `cargo xtask verify-clean-foundation` pasó en `liveventas-clean-fee20076`.
+  Pasaron 42 pruebas PostgreSQL, la regresión HTTPS y los recorridos Chrome
+  de las fases anteriores, incluida la venta en escritorio y móvil.
+- Las 42 pruebas PostgreSQL incluyen seis casos nuevos.
+  Se probó una reserva de 2 unidades sobre stock físico 5 con abonos de S/ 20
+  y S/ 60. Al confirmar quedó físico 3 y reservado 0 en el mismo pedido.
+  También se comprobaron dos confirmaciones concurrentes, el abono que espera
+  un lock hasta después del vencimiento, dos devoluciones que compiten por el
+  mismo saldo, el replay de cancelación, el rollback de auditoría y los
+  rechazos de RLS para SELLER y reservas con saldo pendiente.
+- `cargo xtask migrate-foundation` verificó ocho migraciones. En la base
+  habitual se compararon todos los campos de 19 recibos existentes antes y
+  después de añadir las posiciones. Pasaron 35 pruebas de catálogo y ventas
+  sobre esa base. Una segunda ejecución verificó los hashes y
+  `cargo xtask test-data-api` confirmó que las 24 tablas siguen privadas.
+  SHA-256 de `202612180002_reservation_settlement.sql`:
+  `9e2f90550afba9560ace50f201aae0e7033d0bb135a5e942ed665ff164a64621`.
+- Pasaron formato, nueve pruebas de dominio de reservas y cobros, las dos
+  pruebas de OpenAPI del contrato vigente y propuesto, Clippy nativo, Worker
+  Wasm y xtask, y las guardas del repositorio.
+
+Actualizar la migración junto con el binario de la API. Las escrituras de
+recibos deben incluir su posición en la cadena desde esta versión.
+
 ## Integración prevista
 
-T009-D incorpora los asientos y las transiciones de resolución. T009-E
-habilita la API de reservas. Tras esas entregas, el arranque limpio debe
-probar una reserva sobre stock físico 5 que
-retiene 2, registra S/ 20 de adelanto y S/ 60 de saldo, y al confirmarse deja
-físico 3 y reservado 0. En el mismo conjunto se prueban vencimientos sin abono,
-revisión de una reserva pagada, devoluciones externas, competencia entre
-sesiones e idempotencia.
+T009-E habilita las rutas de reservas y la configuración del TTL de tienda,
+actualiza OpenAPI y lleva los casos de PostgreSQL al recorrido HTTPS.
 
 T010 añade el recorrido en Chrome local, con datos sintéticos, en móvil y
 escritorio. [Contrato propuesto](contracts/README.md).

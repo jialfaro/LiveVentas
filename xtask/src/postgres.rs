@@ -16,6 +16,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("202612170003", "202612170003_checkout.sql"),
     ("202612170004", "202612170004_order_operations.sql"),
     ("202612180001", "202612180001_reservation_holds.sql"),
+    ("202612180002", "202612180002_reservation_settlement.sql"),
 ];
 
 pub(crate) fn execute(program: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {

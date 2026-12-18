@@ -56,7 +56,8 @@ pub(super) enum Movement<'a> {
     Adjustment { id: Uuid, reason: &'a str },
     Sale(Uuid),
     Hold(Uuid),
-    Release(Uuid),
+    Release { order: Uuid, reason: &'static str },
+    Consume(Uuid),
 }
 
 pub(super) fn balance(row: &Row) -> StoreResult<InventoryBalance> {
@@ -101,7 +102,8 @@ pub(super) async fn apply(
         Movement::Adjustment { id, reason } => (Some(id), None, "DIRECT", reason),
         Movement::Sale(order) => (None, Some(order), "DIRECT", "Venta confirmada"),
         Movement::Hold(order) => (None, Some(order), "HOLD", "Reserva creada"),
-        Movement::Release(order) => (None, Some(order), "RELEASE", "Reserva vencida"),
+        Movement::Release { order, reason } => (None, Some(order), "RELEASE", reason),
+        Movement::Consume(order) => (None, Some(order), "CONSUME", "Reserva confirmada"),
     };
     let id = id.map(|id| id.to_string());
     let tenant = actor.tenant.to_string();

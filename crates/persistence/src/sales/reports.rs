@@ -32,12 +32,15 @@ impl SalesReports for PgSales<'_> {
             CROSS JOIN LATERAL (
                 SELECT count(*) AS confirmed_orders, coalesce(sum(o.total_minor),0)::bigint AS sales_minor,
                        count(*) FILTER (WHERE o.fulfillment_status<>'DELIVERED') AS pending_orders
-                FROM liveventas_private.orders o WHERE o.tenant_id=$1::uuid
-                  AND o.commercial_status='CONFIRMED' AND o.created_at>=b.begins AND o.created_at<b.ends
+                FROM liveventas_private.orders o LEFT JOIN liveventas_private.reservation_status_history h
+                  ON h.tenant_id=o.tenant_id AND h.order_id=o.id AND h.to_status='CONFIRMED'
+                WHERE o.tenant_id=$1::uuid AND o.commercial_status='CONFIRMED'
+                  AND coalesce(h.created_at,o.created_at)>=b.begins AND coalesce(h.created_at,o.created_at)<b.ends
             ) sales
             CROSS JOIN LATERAL (
                 SELECT count(*) AS payment_entries, coalesce(sum(p.amount_minor),0)::bigint AS collected_minor
-                FROM liveventas_private.payment_entries p WHERE p.tenant_id=$1::uuid AND p.created_at>=b.begins AND p.created_at<b.ends
+                FROM liveventas_private.payment_entries p WHERE p.tenant_id=$1::uuid AND p.kind='RECEIPT'
+                  AND p.created_at>=b.begins AND p.created_at<b.ends
             ) payments");
         let rows = tx
             .query_typed(
@@ -75,13 +78,17 @@ impl SalesReports for PgSales<'_> {
             SELECT to_char(b.day,'YYYY-MM-DD') AS day, rows.*
             FROM bounds b LEFT JOIN LATERAL (
                 SELECT o.id::text, c.handle, o.channel, o.fulfillment_status, o.total_minor,
-                       to_char(o.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
-                       coalesce((SELECT max(p.paid_after_minor) FROM liveventas_private.payment_entries p
-                                 WHERE p.tenant_id=o.tenant_id AND p.order_id=o.id),0) AS paid_minor
+                       to_char(coalesce(h.created_at,o.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+                       coalesce((SELECT p.paid_after_minor FROM liveventas_private.payment_entries p
+                                 WHERE p.tenant_id=o.tenant_id AND p.order_id=o.id
+                                 ORDER BY p.entry_number DESC LIMIT 1),0) AS paid_minor
                 FROM liveventas_private.orders o
                 JOIN liveventas_private.customers c ON c.tenant_id=o.tenant_id AND c.id=o.customer_id
+                LEFT JOIN liveventas_private.reservation_status_history h
+                  ON h.tenant_id=o.tenant_id AND h.order_id=o.id AND h.to_status='CONFIRMED'
                 WHERE o.tenant_id=$1::uuid AND o.commercial_status='CONFIRMED'
-                  AND o.id>$3::uuid AND o.created_at>=b.begins AND o.created_at<b.ends
+                  AND o.id>$3::uuid AND coalesce(h.created_at,o.created_at)>=b.begins
+                  AND coalesce(h.created_at,o.created_at)<b.ends
                 ORDER BY o.id LIMIT $4
             ) rows ON true ORDER BY rows.id"#
         );

@@ -7,7 +7,7 @@ use liveventas_application::{
     },
     live::{CloseLive, LiveActor, LiveStore, StartLive},
     reports::{ExportPage, SalesReports},
-    reservations::ReservationStore,
+    reservations::{ReservationOrder, ReservationStore},
     sales::{ConfirmSale, OrderPage, SaleActor, SalesStore},
     settlement::{ChangeFulfillment, RecordPayment, SettlementStore},
     StoreError,
@@ -17,6 +17,7 @@ use liveventas_domain::{
     customers::CustomerInput,
     inventory::AdjustmentReason,
     report_day::ReportDay,
+    reservations::PaymentIntent,
     sales::{Cart, LineItem, LiveChannel, LiveLabel, SaleQuantity},
     settlement::{Fulfillment, ManualPayment, PaymentMethod},
 };
@@ -991,9 +992,13 @@ async fn hold_rolls_back_and_expiry_with_money_keeps_stock_private() {
     );
     let held = sales.hold(retry).await.unwrap();
     let reserve = held.detail.order.id;
-    // Un asiento sintético de una reserva pagada permite probar la frontera
-    // de conciliación mientras el registro de abonos se integra en T009-D.
-    admin(&format!("INSERT INTO liveventas_private.payment_entries(id,tenant_id,order_id,method,amount_minor,paid_after_minor,balance_after_minor,created_by) VALUES('{}','{shop}','{reserve}','YAPE',1000,1000,3990,'{}');",Uuid::new_v4(),user(1)));
+    sales
+        .record_reservation_payment(
+            charge(operator(shop, user(1)), reserve, 1000),
+            PaymentIntent::Regular,
+        )
+        .await
+        .unwrap();
     past_deadline(shop, reserve);
     check_error(
         sales.get_reservation(user(2), shop, reserve).await,
@@ -1056,4 +1061,477 @@ async fn sale_and_reservation_share_the_last_free_slot_across_distinct_stock() {
         assert_eq!(reservation_stock(shop, second), "1|1");
     }
     assert_eq!(admin(&format!("SELECT used,(SELECT count(*) FROM liveventas_private.orders WHERE tenant_id='{shop}') FROM liveventas_private.order_usage WHERE tenant_id='{shop}';")).trim(),"30|1");
+}
+
+fn reservation_path(shop: Uuid, actor: Uuid, order: Uuid) -> ReservationOrder {
+    ReservationOrder {
+        actor: operator(shop, actor),
+        order,
+    }
+}
+
+fn cancel_reason() -> AdjustmentReason {
+    AdjustmentReason::new("Cancelación sintética del cliente").unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn partial_and_final_deposits_confirm_the_same_reservation_once() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let buyer = customer(&mut a, shop).await;
+    let item = variant(&mut a, shop, "CONFIRMAR-RESERVA", 5).await;
+    admin(&format!("UPDATE liveventas_private.variants SET price_minor=4000 WHERE tenant_id='{shop}' AND id='{item}';"));
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    let held = left
+        .hold(sale(shop, user(3), buyer, &[(item, 2)]))
+        .await
+        .unwrap();
+    let id = held.detail.order.id;
+    admin(&format!("UPDATE liveventas_private.orders SET created_at=clock_timestamp()-interval '2 days' WHERE id='{id}' AND tenant_id='{shop}';"));
+    let partial = charge(operator(shop, user(3)), id, 2000);
+    let receipt = left
+        .record_reservation_payment(partial.clone(), PaymentIntent::Regular)
+        .await
+        .unwrap();
+    assert_eq!(
+        (receipt.paid_after_minor, receipt.balance_after_minor),
+        (2000, 6000)
+    );
+    check_error(
+        left.confirm_reservation(reservation_path(shop, user(3), id))
+            .await,
+        StoreError::Conflict,
+    );
+    check_error(
+        left.record_reservation_payment(
+            charge(operator(shop, user(3)), id, 6001),
+            PaymentIntent::Regular,
+        )
+        .await,
+        StoreError::Conflict,
+    );
+    let closing = charge(operator(shop, user(1)), id, 6000);
+    let receipt2 = left
+        .record_reservation_payment(closing, PaymentIntent::Regular)
+        .await
+        .unwrap();
+    assert_eq!(
+        (receipt2.paid_after_minor, receipt2.balance_after_minor),
+        (8000, 0)
+    );
+    assert_eq!(reservation_stock(shop, item), "5|2");
+    let left_command = reservation_path(shop, user(3), id);
+    let right_command = reservation_path(shop, user(1), id);
+    let (x, y) = tokio::join!(
+        left.confirm_reservation(left_command),
+        right.confirm_reservation(right_command)
+    );
+    let (confirmed, key) = match (x, y) {
+        (Ok(value), Err(StoreError::Conflict)) => (value, left_command),
+        (Err(StoreError::Conflict), Ok(value)) => (value, right_command),
+        results => panic!("Se esperaba una confirmación y un conflicto: {results:?}"),
+    };
+    assert_eq!(left.confirm_reservation(key).await.unwrap(), confirmed);
+    assert_eq!(confirmed.detail.order.id, id);
+    assert_eq!(confirmed.detail.order.net_paid_minor, 8000);
+    assert_eq!(confirmed.detail.order.commercial_status, "CONFIRMED");
+    assert!(confirmed.confirmed_at.is_some());
+    let report = left.dashboard(user(1), shop, None).await.unwrap();
+    assert_eq!((report.confirmed_orders, report.sales_minor), (1, 8000));
+    let export = left
+        .export_orders(
+            user(1),
+            shop,
+            ExportPage {
+                day: None,
+                after: Uuid::nil(),
+                limit: 20,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        export.items[0].created_at,
+        confirmed.confirmed_at.as_deref().unwrap()
+    );
+    assert_eq!(reservation_stock(shop, item), "3|0");
+    left.change_fulfillment(transition(
+        operator(shop, user(3)),
+        id,
+        Fulfillment::Preparing,
+    ))
+    .await
+    .unwrap();
+    assert_eq!(left.confirm_reservation(key).await.unwrap(), confirmed);
+    assert_eq!(
+        left.record_reservation_payment(partial, PaymentIntent::Regular)
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(admin(&format!("SELECT used,(SELECT count(*) FROM liveventas_private.stock_movements WHERE order_id='{id}' AND movement_kind='CONSUME') FROM liveventas_private.order_usage WHERE tenant_id='{shop}';")).trim(),"1|1");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn expiration_wins_against_late_payment_and_review_requires_explicit_owner_action() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let buyer = customer(&mut a, shop).await;
+    let item = variant(&mut a, shop, "ABONO-TARDIO", 2).await;
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    let held = left
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    past_deadline(shop, held);
+    let (payment, read) = tokio::join!(
+        left.record_reservation_payment(
+            charge(operator(shop, user(3)), held, 1000),
+            PaymentIntent::Regular
+        ),
+        right.get_reservation(user(1), shop, held)
+    );
+    check_error(payment, StoreError::Conflict);
+    assert_eq!(read.unwrap().detail.order.commercial_status, "EXPIRED");
+    assert_eq!(reservation_stock(shop, item), "2|0");
+    assert_eq!(
+        admin(&format!(
+            "SELECT count(*) FROM liveventas_private.payment_entries WHERE order_id='{held}';"
+        ))
+        .trim(),
+        "0"
+    );
+
+    let review = left
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    left.record_reservation_payment(
+        charge(operator(shop, user(3)), review, 1000),
+        PaymentIntent::Regular,
+    )
+    .await
+    .unwrap();
+    past_deadline(shop, review);
+    check_error(
+        left.record_reservation_payment(
+            charge(operator(shop, user(3)), review, 3990),
+            PaymentIntent::Regular,
+        )
+        .await,
+        StoreError::Conflict,
+    );
+    check_error(
+        left.record_reservation_payment(
+            charge(operator(shop, user(3)), review, 3990),
+            PaymentIntent::ResolveReview,
+        )
+        .await,
+        StoreError::Forbidden,
+    );
+    let result = left.get_reservation(user(1), shop, review).await.unwrap();
+    assert_eq!(result.detail.order.commercial_status, "REVIEW_REQUIRED");
+    assert_eq!(result.detail.order.net_paid_minor, 1000);
+    assert_eq!(reservation_stock(shop, item), "2|1");
+    left.record_reservation_payment(
+        charge(operator(shop, user(1)), review, 3990),
+        PaymentIntent::ResolveReview,
+    )
+    .await
+    .unwrap();
+    check_error(
+        left.confirm_reservation(reservation_path(shop, user(3), review))
+            .await,
+        StoreError::Forbidden,
+    );
+    left.confirm_reservation(reservation_path(shop, user(1), review))
+        .await
+        .unwrap();
+    assert_eq!(reservation_stock(shop, item), "1|0");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn owner_refunds_serialize_and_cancellation_replays_original_state() {
+    let shop = tenant().await;
+    let other = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let buyer = customer(&mut a, shop).await;
+    let item = variant(&mut a, shop, "DEVOLUCION", 2).await;
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    let id = left
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    let deposit = charge(operator(shop, user(3)), id, 4000);
+    let original = left
+        .record_reservation_payment(deposit.clone(), PaymentIntent::Regular)
+        .await
+        .unwrap();
+    check_error(
+        left.cancel_reservation(reservation_path(shop, user(3), id), cancel_reason())
+            .await,
+        StoreError::Forbidden,
+    );
+    let review = reservation_path(shop, user(1), id);
+    let snapshot = left
+        .cancel_reservation(review, cancel_reason())
+        .await
+        .unwrap();
+    assert_eq!(snapshot.detail.order.commercial_status, "REVIEW_REQUIRED");
+    check_error(
+        left.record_refund(charge(operator(other, user(1)), id, 3000))
+            .await,
+        StoreError::NotFound,
+    );
+    check_error(
+        left.record_refund(charge(operator(shop, user(3)), id, 3000))
+            .await,
+        StoreError::Forbidden,
+    );
+    let refund = charge(operator(shop, user(1)), id, 3000);
+    let (x, y) = tokio::join!(
+        left.record_refund(refund.clone()),
+        right.record_refund(charge(operator(shop, user(1)), id, 3000))
+    );
+    assert!(matches!(
+        (x, y),
+        (Ok(_), Err(StoreError::Conflict)) | (Err(StoreError::Conflict), Ok(_))
+    ));
+    let retained = left.get_reservation(user(1), shop, id).await.unwrap();
+    assert_eq!(retained.detail.order.net_paid_minor, 1000);
+    assert_eq!(reservation_stock(shop, item), "2|1");
+    check_error(
+        left.cancel_reservation(reservation_path(shop, user(1), id), cancel_reason())
+            .await,
+        StoreError::Conflict,
+    );
+    let last = charge(operator(shop, user(1)), id, 1000);
+    let refund_receipt = left.record_refund(last.clone()).await.unwrap();
+    assert_eq!(
+        (
+            refund_receipt.paid_after_minor,
+            refund_receipt.balance_after_minor
+        ),
+        (0, 4990)
+    );
+    let renewed = left
+        .record_reservation_payment(
+            charge(operator(shop, user(1)), id, 500),
+            PaymentIntent::ResolveReview,
+        )
+        .await
+        .unwrap();
+    assert_eq!(renewed.paid_after_minor, 500);
+    left.record_refund(charge(operator(shop, user(1)), id, 500))
+        .await
+        .unwrap();
+    left.cancel_reservation(reservation_path(shop, user(1), id), cancel_reason())
+        .await
+        .unwrap();
+    assert_eq!(reservation_stock(shop, item), "2|0");
+    assert_eq!(left.record_refund(last).await.unwrap(), refund_receipt);
+    assert_eq!(
+        left.cancel_reservation(review, cancel_reason())
+            .await
+            .unwrap(),
+        snapshot
+    );
+    assert_eq!(
+        left.record_reservation_payment(deposit, PaymentIntent::Regular)
+            .await
+            .unwrap(),
+        original
+    );
+    let report = left.dashboard(user(1), shop, None).await.unwrap();
+    assert_eq!((report.payment_entries, report.collected_minor), (2, 4500));
+    let edited_reason = AdjustmentReason::new("Motivo cambiado").unwrap();
+    check_error(
+        left.cancel_reservation(review, edited_reason).await,
+        StoreError::Conflict,
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn confirmation_rolls_back_when_audit_fails_and_unpaid_seller_can_cancel() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut c = connect().await;
+    let buyer = customer(&mut c, shop).await;
+    let item = variant(&mut c, shop, "RESOLVER", 2).await;
+    let mut store = PgSales::new(&mut c);
+    let order = store
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    let deposit = charge(operator(shop, user(3)), order, 4990);
+    let audit = deposit.actor.request_id;
+    store
+        .record_reservation_payment(deposit, PaymentIntent::Regular)
+        .await
+        .unwrap();
+    let mut confirmation = reservation_path(shop, user(3), order);
+    confirmation.actor.request_id = audit;
+    check_error(
+        store.confirm_reservation(confirmation).await,
+        StoreError::Conflict,
+    );
+    assert_eq!(reservation_stock(shop, item), "2|1");
+    assert_eq!(
+        store
+            .get_reservation(user(3), shop, order)
+            .await
+            .unwrap()
+            .detail
+            .order
+            .commercial_status,
+        "HELD"
+    );
+    confirmation.actor.request_id = Uuid::new_v4();
+    store.confirm_reservation(confirmation).await.unwrap();
+    let next = store
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    let cancelled = store
+        .cancel_reservation(reservation_path(shop, user(3), next), cancel_reason())
+        .await
+        .unwrap();
+    assert_eq!(cancelled.detail.order.commercial_status, "CANCELLED");
+    assert_eq!(reservation_stock(shop, item), "1|0");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn database_policies_reject_seller_refund_and_unpaid_confirmation() {
+    let shop = tenant().await;
+    seller(shop);
+    let mut c = connect().await;
+    let buyer = customer(&mut c, shop).await;
+    let item = variant(&mut c, shop, "POLICY-RESOLVER", 1).await;
+    let mut store = PgSales::new(&mut c);
+    let id = store
+        .hold(sale(shop, user(3), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    let receipt = store
+        .record_reservation_payment(
+            charge(operator(shop, user(3)), id, 2000),
+            PaymentIntent::Regular,
+        )
+        .await
+        .unwrap();
+
+    for (role, operation, statement) in [
+        (user(1),"CONFIRM_RESERVATION",format!("INSERT INTO liveventas_private.reservation_status_history
+           (tenant_id,order_id,from_status,to_status,actor_id,request_id,net_paid_minor)
+           VALUES('{shop}','{id}','HELD','CONFIRMED','{}','{}',2000)",user(1),Uuid::new_v4())),
+        (user(3),"RECORD_REFUND",format!("INSERT INTO liveventas_private.payment_entries
+           (id,tenant_id,order_id,kind,method,amount_minor,previous_id,paid_after_minor,balance_after_minor,created_by,entry_number)
+           VALUES('{}','{shop}','{id}','REFUND','YAPE',1000,'{}',1000,3990,'{}',2)",Uuid::new_v4(),receipt.id,user(3))),
+    ] {
+        let tx=begin_identity(&mut c,role).await.unwrap();
+        tx.query_one(
+            "SELECT set_config('liveventas.expiring_order',$1,true),
+                    set_config('liveventas.operation_order',$1,true),
+                    set_config('liveventas.order_operation',$2,true)",
+            &[&id.to_string(),&operation],
+        ).await.unwrap();
+        code(tx.batch_execute(&statement).await.unwrap_err(),"42501");
+        tx.rollback().await.unwrap();
+        if role == user(1) {
+            PgSales::new(&mut c)
+                .cancel_reservation(reservation_path(shop, user(1), id), cancel_reason())
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(reservation_stock(shop, item), "1|1");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn deposit_checks_the_database_deadline_after_waiting_for_the_order_lock() {
+    let shop = tenant().await;
+    let mut holder = connect().await;
+    let mut writer = connect().await;
+    let buyer = customer(&mut holder, shop).await;
+    let item = variant(&mut holder, shop, "RELOJ-RESERVA", 1).await;
+    let id = PgSales::new(&mut holder)
+        .hold(sale(shop, user(1), buyer, &[(item, 1)]))
+        .await
+        .unwrap()
+        .detail
+        .order
+        .id;
+    admin(&format!("UPDATE liveventas_private.orders SET expires_at=clock_timestamp()+interval '1 second' WHERE tenant_id='{shop}' AND id='{id}';"));
+    let tx = begin_identity(&mut holder, user(1)).await.unwrap();
+    tx.query_one(
+        "SELECT set_config('liveventas.expiring_order',$1,true)",
+        &[&id.to_string()],
+    )
+    .await
+    .unwrap();
+    let before:bool=tx.query_one(
+        "SELECT expires_at>clock_timestamp() FROM liveventas_private.orders WHERE id=$1::text::uuid FOR UPDATE",
+        &[&id.to_string()],
+    ).await.unwrap().get(0);
+    assert!(
+        before,
+        "El pedido debe seguir vigente cuando se toma el lock inicial"
+    );
+    let mut store = PgSales::new(&mut writer);
+    let (paid, ()) = tokio::join!(
+        store.record_reservation_payment(
+            charge(operator(shop, user(1)), id, 100),
+            PaymentIntent::Regular
+        ),
+        async move {
+            tx.simple_query("SELECT pg_sleep(1.2)").await.unwrap();
+            tx.commit().await.unwrap();
+        },
+    );
+    check_error(paid, StoreError::Conflict);
+    assert_eq!(
+        store
+            .get_reservation(user(1), shop, id)
+            .await
+            .unwrap()
+            .detail
+            .order
+            .commercial_status,
+        "EXPIRED"
+    );
+    assert_eq!(reservation_stock(shop, item), "1|0");
+    assert_eq!(
+        admin(&format!(
+            "SELECT count(*) FROM liveventas_private.payment_entries WHERE order_id='{id}';"
+        ))
+        .trim(),
+        "0"
+    );
 }

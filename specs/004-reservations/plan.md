@@ -3,8 +3,9 @@
 Rama `004-reservations` · [Especificación](spec.md) ·
 [Gate local de 003](../003-live-sales/gate-review.md)
 
-T009-A/C verificadas. PostgreSQL retiene stock, conserva precio y plazo y
-reconcilia vencimientos antes de usar stock. [Evidencia local](quickstart.md).
+T009-A a T009-D verificadas. PostgreSQL retiene stock, reconcilia vencimientos
+y registra abonos, devoluciones manuales, confirmaciones y cancelaciones.
+[Evidencia local](quickstart.md).
 
 ## Objetivo
 
@@ -41,8 +42,7 @@ cero y ejecución local, con CI Linux pendiente por la incidencia de 001.
 - `crates/application/src/reservations.rs` y `crates/persistence/src/` para los casos
   de uso, reconciliación y escritura transaccional.
 - `supabase/migrations/` para ampliar pedidos, ledger, inventario y permisos
-  con migraciones aditivas. La de retención y las seis anteriores quedaron
-  verificadas por hash.
+  con migraciones aditivas. Las ocho migraciones quedaron verificadas por hash.
 - `apps/api/src/`, `crates/contracts/src/` y `contracts/openapi.json` para la API
   sobre el contrato propuesto y su compatibilidad con 003.
 - `apps/web/src/` y `tests/foundation/tests/` para el flujo de tienda en navegador.

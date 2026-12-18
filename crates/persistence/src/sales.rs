@@ -1,11 +1,11 @@
 //! Checkout transaccional: cuota, stock, venta confirmada e historial.
 use crate::{
-    reservations::{reconcile_order, reconcile_variants},
+    reservations::reconcile_variants,
     stock::{self, Movement, StockActor},
     transaction::{begin_commerce, canonical, db, lock, read_member, set_context},
 };
 use liveventas_application::{
-    reservations::{CreateReservation, ReservationDetail, ReservationStore},
+    reservations::ReservationDetail,
     sales::{
         ConfirmSale, OrderDetail, OrderLine, OrderListing, OrderPage, OrderQuota, OrderSummary,
         SaleActor, SalesStore,
@@ -25,6 +25,7 @@ use tokio_postgres::{
 use uuid::Uuid;
 
 mod reports;
+mod reservation_ops;
 mod settlement;
 
 pub struct PgSales<'a> {
@@ -44,10 +45,14 @@ fn parse_id(value: &str) -> StoreResult<Uuid> {
 const ORDER_COLUMNS: &str = r#"
     id::text,customer_id::text,live_session_id::text,channel,commercial_status,fulfillment_status,
     currency,total_minor,created_by::text,
-    coalesce((SELECT max(p.paid_after_minor) FROM liveventas_private.payment_entries p
-              WHERE p.tenant_id=orders.tenant_id AND p.order_id=orders.id),0) AS net_paid_minor,
+    coalesce((SELECT p.paid_after_minor FROM liveventas_private.payment_entries p
+              WHERE p.tenant_id=orders.tenant_id AND p.order_id=orders.id
+              ORDER BY p.entry_number DESC LIMIT 1),0) AS net_paid_minor,
     to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
-    to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at
+    to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at,
+    (SELECT to_char(h.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+     FROM liveventas_private.reservation_status_history h
+     WHERE h.tenant_id=orders.tenant_id AND h.order_id=orders.id AND h.to_status='CONFIRMED') AS confirmed_at
 "#;
 
 fn order(row: &Row) -> StoreResult<OrderSummary> {
@@ -72,6 +77,7 @@ fn order(row: &Row) -> StoreResult<OrderSummary> {
 struct StoredOrder {
     detail: OrderDetail,
     expires_at: Option<String>,
+    confirmed_at: Option<String>,
 }
 
 impl StoredOrder {
@@ -79,6 +85,7 @@ impl StoredOrder {
         Ok(ReservationDetail {
             detail: self.detail,
             expires_at: self.expires_at.ok_or(StoreError::NotFound)?,
+            confirmed_at: self.confirmed_at,
         })
     }
 }
@@ -91,6 +98,7 @@ async fn detail(tx: &Transaction<'_>, tenant: &str, id: Uuid) -> StoreResult<Sto
     let row = rows.first().ok_or(StoreError::NotFound)?;
     let order = order(row)?;
     let expires_at = row.get("expires_at");
+    let confirmed_at = row.get("confirmed_at");
     let rows=tx.query_typed(
         "SELECT variant_id::text,qty,unit_price_minor,sku_snapshot,name_snapshot
          FROM liveventas_private.order_items WHERE tenant_id=$1::uuid AND order_id=$2::uuid ORDER BY variant_id",
@@ -111,6 +119,7 @@ async fn detail(tx: &Transaction<'_>, tenant: &str, id: Uuid) -> StoreResult<Sto
     Ok(StoredOrder {
         detail: OrderDetail { order, items },
         expires_at,
+        confirmed_at,
     })
 }
 
@@ -467,6 +476,7 @@ impl PgSales<'_> {
             result.detail.order.fulfillment_status = "PENDING".into();
             result.detail.order.commercial_status = status.into();
             result.detail.order.net_paid_minor = 0;
+            result.confirmed_at = None;
             tx.commit().await.map_err(db)?;
             return Ok(result);
         }
@@ -491,30 +501,6 @@ impl PgSales<'_> {
         };
         tx.commit().await.map_err(db)?;
         result
-    }
-}
-
-impl ReservationStore for PgSales<'_> {
-    async fn hold(&mut self, command: CreateReservation) -> StoreResult<ReservationDetail> {
-        self.create_order(command, OrderKind::Reservation)
-            .await?
-            .into_reservation()
-    }
-
-    async fn get_reservation(
-        &mut self,
-        user: Uuid,
-        tenant: Uuid,
-        order: Uuid,
-    ) -> StoreResult<ReservationDetail> {
-        let tx = begin_commerce(self.client, user, tenant).await?;
-        let actor = StockActor::for_read(&tx, user, tenant).await?;
-        reconcile_order(&tx, actor, order).await?;
-        let result = detail(&tx, &tenant.to_string(), order)
-            .await?
-            .into_reservation()?;
-        tx.commit().await.map_err(db)?;
-        Ok(result)
     }
 }
 

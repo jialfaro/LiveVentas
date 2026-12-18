@@ -5,11 +5,11 @@
 | Entidad | Cambio previsto |
 | --- | --- |
 | tenants | Reutilizar `reservation_ttl_minutes` de 001, con valor inicial 1440. Escribir con OWNER vigente y auditar el cambio. |
-| orders | Ampliar kind y commercial_status. RESERVATION nace HELD con expires_at fijo. CONFIRMED registra el instante de conversión. Los datos de venta de 003 conservan su fecha de alta. |
+| orders | RESERVATION nace HELD con expires_at fijo. La consulta obtiene `confirmed_at` del asiento de historial de la conversión. Los datos de venta de 003 conservan su fecha de alta. |
 | order_items | Conservar FK de tienda, cantidad y datos congelados. Retener y consumir las mismas líneas. |
 | stock_movements | Añadir tipo y deltas reservados. Una retención y una sola salida por línea de reserva. La salida puede liberar o consumir. Movimientos de ventas y ajustes previos se conservan. |
-| payment_entries | Añadir secuencia inmutable por pedido y entradas de devolución. Conservar método, referencia, monto, actor, fecha, neto y saldo de cada asiento. |
-| reservation_status_history | Fecha, actor, estado anterior y destino con FK compuestas. Vincular el cambio de estado a su operación de stock cuando corresponda. |
+| payment_entries | Secuencia inmutable por pedido con recibos y entradas de devolución. Cada asiento conserva método, referencia, monto, actor, fecha, neto y saldo. |
+| reservation_status_history | Fecha, actor, estados anterior y nuevo, motivo y neto con FK compuestas. La salida de stock se registra en la misma transacción cuando corresponde. |
 | order_usage, solicitud idempotente y auditoría | Reutilizar el contador compartido y el patrón de ledger. El replay devuelve su resultado original con el rol vigente comprobado. |
 
 ## Máquina de estados
@@ -37,8 +37,9 @@ CONFIRMED, EXPIRED y CANCELLED son estados finales para operaciones de reserva.
 Las operaciones de stock comparten un lock de comercio por tienda. La
 conciliación recorre las reservas relevantes en UUID ascendente y toma el
 lock de cada reserva y de sus variantes en orden de UUID. El reloj para la
-transición se consulta bajo lock de la reserva. El alta toma los locks de
-sesión, cuota y catálogo antes de bloquear el stock del carrito.
+transición se consulta bajo lock de la reserva. PostgreSQL vuelve a verificar
+el plazo al escribir un abono ordinario o una transición desde HELD. El alta
+toma los locks de sesión, cuota y catálogo antes de bloquear el stock del carrito.
 Si hubo conciliación, el alta corre en un savepoint. Un rechazo de negocio
 revierte esa alta y conserva la conciliación exitosa. Un fallo que impide
 verificar la consistencia revierte la transacción.
@@ -46,16 +47,19 @@ verificar la consistencia revierte la transacción.
 La migración de retención exige un movimiento acotado a la variante, actor
 y transacción para actualizar inventario. RLS valida tanto los saldos previos
 como los resultantes mediante los deltas. El ajuste manual y la venta
-inmediata preservan el reservado. La FK de liberación exige el movimiento
-original de retención de esa línea. El vencimiento sin abono verifica la
-liberación de todas las líneas antes del cambio de estado. Las policies
+inmediata preservan el reservado. La FK de salida exige el movimiento original
+de retención de esa línea. La confirmación consume el físico y el reservado
+en una salida única por línea. La expiración y la cancelación con neto cero
+liberan todas las líneas en la misma transacción. Las policies
 de despacho conservan el estado comercial CONFIRMED.
 
 Los asientos forman una cadena por posición. La FK con su predecesor y los
 controles de monto verifican que el neto sea el previo más el recibo o menos
-la devolución, siempre entre cero y total. Tras migrar, reporte, detalles y
-despacho consultan el último acumulado. Los recibos existentes conservan sus
-fechas, referencias y saldos.
+la devolución, siempre entre cero y total. Reporte, detalles y despacho
+consultan el último acumulado. Los recibos existentes conservan sus fechas,
+referencias y saldos. El reporte reconoce una reserva como venta en la fecha de
+confirmación y suma los recibos brutos por su propia fecha. Las devoluciones
+ajustan el neto del pedido.
 
 El alta de venta y reserva comparte el espacio de idempotencia de POST orders.
 La comprobación compara el tipo de operación y el hash del carrito ordenado.

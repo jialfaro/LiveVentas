@@ -10,6 +10,29 @@ pub enum ReservationStatus {
     Cancelled,
 }
 
+impl ReservationStatus {
+    pub fn parse(value: &str) -> Result<Self, ReservationError> {
+        match value {
+            "HELD" => Ok(Self::Held),
+            "REVIEW_REQUIRED" => Ok(Self::ReviewRequired),
+            "CONFIRMED" => Ok(Self::Confirmed),
+            "EXPIRED" => Ok(Self::Expired),
+            "CANCELLED" => Ok(Self::Cancelled),
+            _ => Err(ReservationError::InvalidState),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Held => "HELD",
+            Self::ReviewRequired => "REVIEW_REQUIRED",
+            Self::Confirmed => "CONFIRMED",
+            Self::Expired => "EXPIRED",
+            Self::Cancelled => "CANCELLED",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReservationRole {
     Owner,
