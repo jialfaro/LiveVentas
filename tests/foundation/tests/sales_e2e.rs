@@ -364,3 +364,169 @@ fn owner_manages_reservations_from_the_sales_workspace() {
     assert_eq!(inventory.body["items"][0]["reserved"], 0);
     browser.assert_no_runtime_errors();
 }
+
+#[test]
+fn seller_and_owner_manage_live_reservations_on_mobile() {
+    let mut owner = Browser::default();
+    let mut seller = Browser::default();
+    let (owner_email, owner_password, _) = support::signup(&mut owner);
+    let (seller_email, seller_password, seller_id) = support::signup(&mut seller);
+    let shop = create(&owner, "/v1/tenants", json!({"name":"Reservas móvil"}));
+    let tenant: Uuid = serde_json::from_value(shop["id"].clone()).unwrap();
+    support::fixture_plan(tenant);
+    let api = format!("/v1/tenants/{tenant}");
+    let sales = format!("/tiendas/{tenant}/ventas");
+    create(
+        &owner,
+        &format!("{api}/memberships"),
+        json!({"user_id":seller_id}),
+    );
+    let variant = create(
+        &owner,
+        &format!("{api}/products"),
+        json!({"name":"Polo móvil","variant":{"sku":"RES-MOVIL","size":"M","color":"Verde","price_minor":4000}}),
+    );
+    let id = variant["id"].as_str().unwrap();
+    create(
+        &owner,
+        &format!("{api}/variants/{id}/adjustments"),
+        json!({"delta_on_hand":5,"reason":"Conteo sintético"}),
+    );
+    let customer = create(
+        &owner,
+        &format!("{api}/customers"),
+        json!({"handle":"reservas-movil","channel":"TIKTOK"}),
+    );
+
+    let mobile = Driver::new(true);
+    mobile.login(&seller_email, &seller_password);
+    mobile.navigate(&sales);
+    mobile.wait("#checkout-title");
+    tab(&mobile, "transmisiones-panel");
+    mobile.fill("#live-name", "Directo móvil");
+    mobile.click("#start-live");
+    wait_text(&mobile, "#live-results", "Directo móvil");
+    mobile.click(".use-live");
+    mobile.fill("#sale-customer-query", "reservas-movil");
+    mobile.click("#sale-search-customers");
+    mobile.click(".pick-buyer");
+    mobile.fill("#sale-variant-query", "RES-MOVIL");
+    mobile.click("#sale-search-variants");
+    mobile.click(".pick-variant");
+    mobile.fill(".sale-qty", "2");
+    mobile.click("#create-reservation");
+    wait_text(&mobile, "#reservation-created", "S/ 80.00");
+    mobile.click("#open-created-reservation");
+    wait_text(&mobile, "#reservation-status", "Activa");
+    let heading = mobile.wait("#reservation-detail-title");
+    assert_eq!(
+        mobile.call("GET", "/element/active", None)["element-6066-11e4-a52e-4f735466cecf"],
+        heading
+    );
+    let panel = mobile.wait("#reservation-detail");
+    let rect = mobile.call("GET", &format!("/element/{panel}/rect"), None);
+    let x = rect["x"].as_f64().unwrap();
+    assert!(x >= 0.0 && x + rect["width"].as_f64().unwrap() <= 390.0);
+    assert!(mobile.text("#reservation-deadline").contains("Lima"));
+    mobile.click(".reservation-settings summary");
+    wait_text(&mobile, "#reservation-ttl-current", "1440 minutos");
+    assert!(mobile.elements("#save-reservation-ttl").is_empty());
+    assert!(mobile.elements("#confirm-reservation").is_empty());
+
+    mobile.fill("#deposit-amount", "20,00");
+    mobile.click("#save-deposit");
+    wait_text(&mobile, "#reservation-balance", "S/ 60.00");
+    assert!(mobile
+        .text("#reservation-receipts")
+        .contains("Sin validez bancaria"));
+    mobile.fill("#deposit-amount", "60,01");
+    mobile.click("#save-deposit");
+    wait_text(&mobile, "#commerce-feedback", "dentro del saldo pendiente");
+    assert_eq!(mobile.text("#reservation-balance"), "S/ 60.00");
+    mobile.fill("#deposit-amount", "60");
+    mobile.click("#save-deposit");
+    wait_text(&mobile, "#reservation-balance", "S/ 0.00");
+    mobile.click("#confirm-reservation");
+    wait_text(&mobile, "#reservation-status", "Confirmada");
+    mobile.click("#reservation-open-order");
+    wait_text(&mobile, "#order-balance", "S/ 0.00");
+    let confirmed = seller.call("GET", &format!("{api}/orders"), None);
+    assert_eq!(confirmed.body["items"][0]["channel"], "TIKTOK");
+    assert!(confirmed.body["items"][0]["live_session_id"].is_string());
+
+    let fixture = || {
+        let row = create(
+            &owner,
+            &format!("{api}/orders"),
+            json!({"kind":"RESERVATION","customer_id":customer["id"],"items":[{"variant_id":id,"qty":1}]}),
+        );
+        serde_json::from_value::<Uuid>(row["order"]["id"].clone()).unwrap()
+    };
+    let unpaid = fixture();
+    let paid = fixture();
+    create(
+        &owner,
+        &format!("{api}/orders/{paid}/payments"),
+        json!({"method":"YAPE","amount_minor":1000}),
+    );
+    support::fixture_expire(tenant, unpaid, paid);
+
+    tab(&mobile, "reservas-panel");
+    mobile.click("#reservation-filter option[value='EXPIRED']");
+    wait_text(&mobile, "#reservation-results", "Vencida sin abono");
+    mobile.click(".open-reservation");
+    wait_text(&mobile, "#reservation-status", "Vencida sin abono");
+    assert!(mobile.elements("#save-deposit").is_empty());
+    mobile.click("#reservation-filter option[value='REVIEW_REQUIRED']");
+    wait_text(&mobile, "#reservation-results", "En revisión");
+    mobile.click(".open-reservation");
+    wait_text(&mobile, "#reservation-review", "conserva el stock");
+    assert_eq!(mobile.text("#reservation-paid"), "S/ 10.00");
+    for action in [
+        "#save-deposit",
+        "#save-refund",
+        "#cancel-reservation",
+        "#confirm-reservation",
+    ] {
+        assert!(mobile.elements(action).is_empty());
+    }
+    let retained = seller.call("GET", &format!("{api}/variants?q=RES-MOVIL"), None);
+    assert_eq!(retained.body["items"][0]["on_hand"], 3);
+    assert_eq!(retained.body["items"][0]["reserved"], 1);
+    mobile.assert_no_runtime_errors();
+    drop(mobile);
+
+    let mobile = Driver::new(true);
+    mobile.login(&owner_email, &owner_password);
+    mobile.navigate(&sales);
+    mobile.wait("#checkout-title");
+    tab(&mobile, "reservas-panel");
+    mobile.click("#reservation-filter option[value='REVIEW_REQUIRED']");
+    wait_text(&mobile, "#reservation-results", "En revisión");
+    mobile.click(".open-reservation");
+    mobile.fill("#refund-amount", "10");
+    mobile.click("#accept-external-refund");
+    mobile.click("#save-refund");
+    wait_text(&mobile, "#reservation-paid", "S/ 0.00");
+    mobile.fill("#reservation-cancel-reason", "Devolución ya efectuada");
+    mobile.click("#accept-cancel-reservation");
+    mobile.click("#cancel-reservation");
+    wait_text(&mobile, "#reservation-status", "Cancelada");
+    let inventory = owner.call("GET", &format!("{api}/variants?q=RES-MOVIL"), None);
+    assert_eq!(inventory.body["items"][0]["on_hand"], 3);
+    assert_eq!(inventory.body["items"][0]["reserved"], 0);
+    mobile.assert_no_runtime_errors();
+
+    let events = support::fixture_reservation_audit(tenant);
+    for (event, count) in [
+        ("CREATE_RESERVATION", 3),
+        ("RECORD_PAYMENT", 3),
+        ("CONFIRM_RESERVATION", 1),
+        ("RESERVATION_EXPIRED", 1),
+        ("RESERVATION_REVIEW_REQUIRED", 1),
+        ("RECORD_REFUND", 1),
+        ("CANCEL_RESERVATION", 1),
+    ] {
+        assert_eq!(events[event], count, "Auditoría de {event}");
+    }
+}

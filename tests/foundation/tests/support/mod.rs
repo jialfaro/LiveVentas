@@ -400,10 +400,8 @@ pub fn fixture_deactivate(tenant: uuid::Uuid, member: uuid::Uuid) {
     );
 }
 
-#[allow(dead_code)] // Solo la suite HTTPS de reservas necesita el vencimiento sintético.
+#[allow(dead_code)] // Las suites HTTPS y Chrome de reservas vencen sus propias fixtures.
 pub fn fixture_expire(tenant: uuid::Uuid, first: uuid::Uuid, second: uuid::Uuid) {
-    let container = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER")
-        .unwrap_or_else(|_| "supabase_db_liveventas-foundation-local".into());
     let sql = format!(
         "WITH expired AS (
            UPDATE liveventas_private.orders o
@@ -415,6 +413,28 @@ pub fn fixture_expire(tenant: uuid::Uuid, first: uuid::Uuid, second: uuid::Uuid)
            RETURNING o.id
          ) SELECT count(*) FROM expired"
     );
+    assert_eq!(reservation_fixture_query(&sql).trim(), "2");
+}
+
+#[allow(dead_code)] // La suite Chrome coteja el historial de su propia tienda sintética.
+pub fn fixture_reservation_audit(tenant: uuid::Uuid) -> Value {
+    let sql = format!(
+        "SELECT coalesce(jsonb_object_agg(event_type,total),'{{}}'::jsonb)
+         FROM (
+           SELECT a.event_type,count(*) AS total
+           FROM liveventas_private.audit_events a
+           JOIN liveventas_private.tenants t ON t.id=a.tenant_id
+           JOIN auth.users u ON u.id=t.created_by
+           WHERE t.id='{tenant}' AND u.email ~ '^foundation-[0-9a-f]{{32}}@example\\.test$'
+           GROUP BY a.event_type
+         ) events"
+    );
+    serde_json::from_str(&reservation_fixture_query(&sql)).unwrap()
+}
+
+fn reservation_fixture_query(sql: &str) -> String {
+    let container = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER")
+        .unwrap_or_else(|_| "supabase_db_liveventas-foundation-local".into());
     let output = Command::new("docker")
         .args([
             "exec",
@@ -429,12 +449,13 @@ pub fn fixture_expire(tenant: uuid::Uuid, first: uuid::Uuid, second: uuid::Uuid)
             "-v",
             "ON_ERROR_STOP=1",
             "-c",
-            &sql,
+            sql,
         ])
         .output()
         .unwrap();
     assert!(
-        output.status.success() && output.stdout == b"2\n",
-        "Fixture de vencimiento falló"
+        output.status.success(),
+        "Consulta de fixture de reservas falló"
     );
+    String::from_utf8(output.stdout).unwrap()
 }

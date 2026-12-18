@@ -138,5 +138,5 @@ recibos deben incluir su posición en la cadena desde esta versión.
   abono tardío. El caso pasó de forma aislada y al repetir la suite. La
   aserción ahora informa el estado HTTP y el código al fallar.
 
-T010-B continúa con la cobertura de reservas en móvil, el arranque limpio y
-la auditoría del gate de 004.
+La [revisión del gate de 004](gate-review.md) recoge las pruebas de T010-B,
+la auditoría de dependencias y la decisión pendiente sobre edición de precio.

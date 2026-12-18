@@ -5,7 +5,7 @@ Rama `004-reservations` · [Especificación](spec.md) ·
 
 T009-A a T009-E y T010-A verificadas. Leptos permite operar las reservas desde
 el carrito y desde la lista de tienda mediante la API Rust.
-[Evidencia local](quickstart.md).
+[Evidencia local](quickstart.md) y [revisión del gate](gate-review.md).
 
 ## Objetivo
 
