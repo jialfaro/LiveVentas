@@ -27,8 +27,6 @@ consultar tiendas, revisar períodos y activar PRO o BUSINESS con auditoría.
 La activación comienza al confirmar el abono externo y dura un mes calendario
 en Lima. T012-B añadió la consola Leptos en `/admin` y verificó el recorrido
 desde el inicio de sesión hasta la activación con MFA en el entorno local.
-El siguiente incremento es T013-A, con restauración, correo, exportación,
-carga y controles de costos.
 
 El operador usa un factor TOTP verificado durante el aprovisionamiento y
 aprobado por UUID. El Worker confirma la sesión con Supabase Auth y pide un
@@ -36,6 +34,20 @@ código de ese factor antes de acceder a datos administrativos. La verificación
 queda ligada a la sesión y a la revisión de la membresía durante 15 minutos.
 Para un entorno remoto se requiere un binding PostgreSQL dedicado al rol de
 operador y el gate de despliegue.
+
+## Simulacro del piloto
+
+T013-A usa el stack aislado de `cargo xtask verify-clean-foundation` con
+Mailpit y cuentas sintéticas. Cuatro clientes por HTTPS registran ventas
+y cobros para una tienda, prueban reintentos, exportan el CSV y verifican
+el efecto de revocar una membresía. Se mide latencia, volumen de respuestas
+y sentencias PostgreSQL del rol comercial en la ventana de carga.
+
+El respaldo lógico de esa base se restaura en una base nueva del mismo
+PostgreSQL aislado. La comprobación compara tablas y aplica las políticas RLS
+restauradas. Las cuotas publicadas por los proveedores se contrastan con el
+simulacro local. T013-A quedó verificada. El siguiente incremento, T013-B,
+cubre privacidad, avisos y la decisión de publicación. [Resultados](pilot-local.md).
 
 ## Contexto técnico
 

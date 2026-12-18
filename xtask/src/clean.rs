@@ -1,4 +1,6 @@
 //! Reproducibilidad sobre otro stack local nuevo; nunca reset del stack existente.
+mod restore;
+
 use super::postgres::{execute, MIGRATIONS};
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,6 +19,10 @@ struct Stack {
 }
 impl Stack {
     fn sql(&self, query: &str) -> Result<String, String> {
+        self.query("postgres", query)
+    }
+
+    fn query(&self, database: &str, query: &str) -> Result<String, String> {
         execute(
             "docker",
             &[
@@ -27,7 +33,7 @@ impl Stack {
                 "-U",
                 "supabase_admin",
                 "-d",
-                "postgres",
+                database,
                 "-X",
                 "-A",
                 "-t",
@@ -263,7 +269,8 @@ pub fn verify(root: &Path) -> Result<(), String> {
     let restore = super::auth::prepare(root);
     result?;
     restore?;
+    restore::verify(&stack)?;
     stack.stop()?;
-    println!("Arranque DB/Auth vacío + migraciones + RLS/onboarding/catalog/live/sales/operator + HTTPS/Auth/tenancy/E2E/abuso: OK. Stack nuevo detenido y volúmenes conservados.");
+    println!("Arranque DB/Auth vacío + migraciones + RLS + HTTPS/Auth/E2E + carga y restauración: OK. Stack nuevo detenido y volúmenes conservados.");
     Ok(())
 }

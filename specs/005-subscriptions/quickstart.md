@@ -190,3 +190,10 @@ registra el estado, el actor PostgreSQL y el instante.
 - Se reinició el stack habitual conservando sus volúmenes. Al comparar su
   contenido antes y después, coincidieron los 198 pedidos y el período
   de suscripción. Auth quedó con alta y verificación TOTP habilitadas.
+
+## Simulacro y respaldo de T013-A
+
+`cargo xtask verify-clean-foundation` ejecuta el simulacro completo en un
+stack sintético aislado. El [informe del simulacro](pilot-local.md) incluye
+la carga HTTPS, la confirmación por Mailpit, el acceso al CSV, la restauración,
+las mediciones del build y los umbrales de costos.

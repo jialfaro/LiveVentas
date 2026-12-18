@@ -17,5 +17,5 @@ de 004. Se marcan tras ejecutar su evidencia.
 
 ## T013 — Gate de piloto
 
-- [ ] T013-A Probar restauración, correo y gestión de accesos, exportación, carga y controles de costos con datos sintéticos.
+- [x] T013-A Probar restauración, correo y gestión de accesos, exportación, carga y controles de costos con datos sintéticos. [Resultados](pilot-local.md).
 - [ ] T013-B Revisar privacidad y avisos, documentar gate y resolver la aprobación específica antes de publicar o desplegar.

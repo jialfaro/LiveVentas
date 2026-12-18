@@ -499,6 +499,25 @@ pub fn fixture_operator(user: uuid::Uuid, factor: Option<uuid::Uuid>) {
     assert!(output.lines().any(|line| line == "1"));
 }
 
+#[allow(dead_code)] // El simulacro toma el día de Lima y las sentencias del rol comercial.
+pub fn pilot_metrics() -> (String, u64) {
+    let metrics = synthetic_fixture_query(
+        "SELECT to_char(statement_timestamp() AT TIME ZONE 'America/Lima','YYYY-MM-DD') || '|' ||
+           coalesce(sum(calls),0)
+         FROM extensions.pg_stat_statements
+         WHERE userid=(SELECT oid FROM pg_roles WHERE rolname='liveventas_runtime')
+           AND dbid=(SELECT oid FROM pg_database WHERE datname=current_database());",
+    );
+    let (day, calls) = metrics
+        .trim()
+        .split_once('|')
+        .expect("Métricas del simulacro");
+    (
+        day.into(),
+        calls.parse().expect("Contador SQL del rol comercial"),
+    )
+}
+
 fn synthetic_fixture_query(sql: &str) -> String {
     let container = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER")
         .unwrap_or_else(|_| "supabase_db_liveventas-foundation-local".into());

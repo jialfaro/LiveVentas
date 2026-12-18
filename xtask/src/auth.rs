@@ -183,23 +183,34 @@ pub fn test(root: &Path) -> Result<(), String> {
     }
     // Wrangler conserva los contadores en disco entre arranques. Cada grupo
     // usa un directorio propio y aplica el mismo límite a la IP loopback.
-    let _worker = start_worker("sales")?;
     {
+        let _worker = start_worker("sales")?;
         let _driver = start_driver(root)?;
         test_https(root, jwt_secret, &["sales", "sales_e2e"])?;
+        super::run(
+            "cargo",
+            &[
+                "test",
+                "--locked",
+                "-p",
+                "liveventas-foundation-tests",
+                "--test",
+                "abuse",
+            ],
+            root,
+        )?;
     }
-    super::run(
-        "cargo",
-        &[
-            "test",
-            "--locked",
-            "-p",
-            "liveventas-foundation-tests",
-            "--test",
-            "abuse",
-        ],
-        root,
-    )
+    if std::env::var("LIVEVENTAS_TEST_DB_CONTAINER").is_ok_and(|value| {
+        value
+            .strip_prefix("supabase_db_liveventas-clean-")
+            .is_some_and(|suffix| {
+                suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+    }) {
+        let _worker = start_worker("pilot")?;
+        test_https(root, jwt_secret, &["pilot"])?;
+    }
+    Ok(())
 }
 
 fn test_https(root: &Path, jwt_secret: &str, tests: &[&str]) -> Result<(), String> {
