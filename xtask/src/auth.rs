@@ -112,7 +112,29 @@ pub fn build(root: &Path) -> Result<(), String> {
     )
 }
 
-pub fn test(root: &Path, demo: bool) -> Result<(), String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TestMode {
+    All,
+    Demo,
+    Review,
+}
+
+fn wait_for_review(access: &Path) -> Result<(), String> {
+    if !access.is_file() {
+        return Err("La revisión no preparó el archivo de acceso".into());
+    }
+    println!("Revisión lista. Acceso sintético: {}", access.display());
+    println!("Pulsa Intro para cerrar esta sesión. Caduca en 60 minutos.");
+    let (finished, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = std::io::stdin().read_line(&mut String::new());
+        let _ = finished.send(result);
+    });
+    let _ = wait.recv_timeout(std::time::Duration::from_secs(3600));
+    Ok(())
+}
+
+pub fn test(root: &Path, mode: TestMode) -> Result<(), String> {
     let isolated = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER").is_ok_and(|value| {
         value
             .strip_prefix("supabase_db_liveventas-clean-")
@@ -120,7 +142,7 @@ pub fn test(root: &Path, demo: bool) -> Result<(), String> {
                 suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
             })
     });
-    if demo && !isolated {
+    if mode != TestMode::All && !isolated {
         return Err("Ejecutar la demo con cargo xtask demo-local".into());
     }
     prepare(root)?;
@@ -165,24 +187,38 @@ pub fn test(root: &Path, demo: bool) -> Result<(), String> {
         .ok_or("Secreto JWT local de pruebas ausente")?;
     let operator_suite = |suite: &str, tests: &[&str]| {
         let _worker = start_worker(suite)?;
-        let _driver = start_driver(root)?;
         let key = config["PUBLISHABLE_KEY"]
             .as_str()
             .ok_or("Clave publicable local de pruebas ausente")?;
         let url = config["API_URL"]
             .as_str()
             .ok_or("URL Auth local de pruebas ausente")?;
-        test_https_with_env(
-            root,
-            jwt_secret,
-            tests,
-            &[
-                ("LIVEVENTAS_TEST_AUTH_KEY", key),
-                ("LIVEVENTAS_TEST_AUTH_URL", url),
-            ],
-        )
+        let access = state.join("acceso-demo.txt");
+        let mut vars = vec![
+            ("LIVEVENTAS_TEST_AUTH_KEY", key),
+            ("LIVEVENTAS_TEST_AUTH_URL", url),
+        ];
+        if mode == TestMode::Review {
+            vars.push((
+                "LIVEVENTAS_DEMO_REVIEW_ACCESS",
+                access.to_str().ok_or("Ruta de revisión inválida")?,
+            ));
+        }
+        let result = {
+            let _driver = start_driver(root)?;
+            test_https_with_env(root, jwt_secret, tests, &vars)
+        };
+        if mode == TestMode::Review {
+            let result = result.and_then(|()| wait_for_review(&access));
+            if access.is_file() {
+                fs::remove_file(access).map_err(|_| "No se pudo retirar el acceso sintético")?;
+            }
+            result
+        } else {
+            result
+        }
     };
-    if demo {
+    if mode != TestMode::All {
         return operator_suite("demo", &["demo_e2e"]);
     }
     {

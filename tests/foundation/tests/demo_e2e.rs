@@ -10,6 +10,8 @@ use driver::Driver;
 use serde_json::{json, Value};
 use std::{
     fs,
+    io::Write,
+    os::unix::fs::OpenOptionsExt,
     path::Path,
     time::{Duration, Instant},
 };
@@ -111,12 +113,6 @@ fn demo_single_shop_from_activation_to_export() {
         std::env::var("LIVEVENTAS_TEST_AUTH_URL").as_deref(),
         Ok("http://127.0.0.1:54341")
     );
-    let artifact = format!("demo-local/{}", Uuid::new_v4().simple());
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test-results")
-        .join(&artifact);
-    fs::create_dir_all(&folder).unwrap();
-
     let mut owner = Browser::default();
     let mut seller = Browser::default();
     let mut operator = Browser::default();
@@ -198,6 +194,32 @@ fn demo_single_shop_from_activation_to_export() {
     tab(&mobile, "transmisiones-panel");
     mobile.click(".use-live");
     wait_text(&mobile, "#sale-origin", LIVE);
+
+    if let Some(access_path) = std::env::var_os("LIVEVENTAS_DEMO_REVIEW_ACCESS") {
+        let stock = owner.call("GET", &format!("{api}/variants?q={SKU}"), None);
+        assert_eq!(stock.body["items"][0]["available"], 5);
+        assert_eq!(stock.body["items"][0]["reserved"], 0);
+        desktop.assert_no_runtime_errors();
+        mobile.assert_no_runtime_errors();
+        let mut access = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(access_path)
+            .expect("Crear acceso sintético de la revisión");
+        writeln!(
+            access,
+            "Tienda Costa Demo\n\nInicio de sesión {ORIGIN}/login\nVentas {ORIGIN}{sales}\n\nPropietario\nCorreo {owner_email}\nContraseña {owner_password}\n\nVendedor\nCorreo {seller_email}\nContraseña {seller_password}"
+        )
+        .expect("Guardar acceso sintético de la revisión");
+        return;
+    }
+
+    let artifact = format!("demo-local/{}", Uuid::new_v4().simple());
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test-results")
+        .join(&artifact);
+    fs::create_dir_all(&folder).unwrap();
     fill_checkout(&mobile, "2");
     mobile.click("#confirm-sale");
     wait_text(&mobile, "#sale-confirmed", "S/ 99.80");

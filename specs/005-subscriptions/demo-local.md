@@ -19,6 +19,30 @@ reserva en la misma transmisión. El comando detiene el stack de la demo,
 conserva sus volúmenes y devuelve la ruta de las capturas y el CSV bajo
 `test-results/demo-local/`.
 
+## Sesión interactiva
+
+Con los mismos servicios y puertos disponibles, ejecutar desde una terminal.
+
+```bash
+cargo xtask demo-local --review
+```
+
+Cuando aparezca «Revisión lista», abrir el archivo `acceso-demo.txt` indicado
+en la terminal. Contiene los enlaces locales y las dos cuentas sintéticas
+de propietario y vendedor. Chrome verifica ambas sesiones al preparar la
+tienda. El archivo es de lectura y escritura para el usuario que ejecutó el
+comando.
+
+En **Ventas → Transmisiones**, elegir **Directo de demostración**. La tienda
+está en PRO y tiene cinco unidades de `DEMO-M` disponibles. El comprador
+`compradora-demo` está registrado en TikTok. Desde ahí se puede realizar
+la venta y la reserva del recorrido siguiente. También se puede consultar
+**Plan y uso** con la cuenta de propietario.
+
+Pulsar Intro en la terminal para cerrar la sesión. A los 60 minutos se
+cierra automáticamente. Al finalizar, se retira el archivo de acceso,
+se detienen los servicios de la demo y se conservan sus volúmenes locales.
+
 ## Recorrido y resultado esperado
 
 | Paso | Acción | Resultado |
@@ -71,3 +95,11 @@ una persona y sus comentarios quedan por registrar.
 `liveventas-clean-4924597c`, con 48 pruebas PostgreSQL, las suites HTTPS y
 Chrome, la carga y la restauración de 34 tablas. Pasaron las pruebas de
 xtask y OpenAPI, Clippy del comando y del recorrido, formato y las guardas.
+
+Tras añadir `--review`, el recorrido automatizado volvió a pasar en
+`liveventas-clean-78c1ace5` con dos pedidos entregados y el CSV de dos filas.
+En `liveventas-clean-c5f39edc`, `cargo xtask demo-local --review` verificó
+las sesiones de propietario y vendedor en Chrome, y preparó el archivo
+ignorado por Git con permisos `0600`. `/login` y `/v1/health` respondieron
+HTTP 200 por HTTPS con la CA local. Al pulsar Intro se retiró el archivo,
+se restauró la configuración Auth habitual y se cerró el stack sintético.

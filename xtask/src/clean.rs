@@ -251,11 +251,16 @@ fn start(root: &Path) -> Result<Stack, String> {
     Ok(stack)
 }
 
-pub fn demo(root: &Path) -> Result<(), String> {
+pub fn demo(root: &Path, review: bool) -> Result<(), String> {
     let stack = start(root)?;
-    stack.auth(root, &["xtask", "test-auth", "--demo"])?;
+    let mode = if review { "--review" } else { "--demo" };
+    stack.auth(root, &["xtask", "test-auth", mode])?;
     stack.stop()?;
-    println!("Demo local verificada. Capturas y CSV sintético en test-results/demo-local.");
+    if review {
+        println!("Sesión de revisión cerrada. Volúmenes del stack sintético conservados.");
+    } else {
+        println!("Demo local verificada. Capturas y CSV sintético en test-results/demo-local.");
+    }
     Ok(())
 }
 
