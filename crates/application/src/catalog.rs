@@ -40,6 +40,18 @@ pub struct SetVariantActive {
     pub variant: Uuid,
     pub active: bool,
 }
+#[derive(Clone, Copy)]
+pub struct SetVariantPrice {
+    pub actor: CatalogActor,
+    pub variant: Uuid,
+    pub price: PriceMinor,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub struct VariantPriceChange {
+    pub variant_id: Uuid,
+    pub previous_price_minor: i64,
+    pub price_minor: i64,
+}
 #[derive(Clone)]
 pub struct AdjustStock {
     pub actor: CatalogActor,
@@ -149,6 +161,10 @@ pub trait CatalogStore {
         &mut self,
         command: SetVariantActive,
     ) -> impl Future<Output = StoreResult<VariantView>>;
+    fn set_price(
+        &mut self,
+        command: SetVariantPrice,
+    ) -> impl Future<Output = StoreResult<VariantPriceChange>>;
     fn adjust_stock(
         &mut self,
         command: AdjustStock,

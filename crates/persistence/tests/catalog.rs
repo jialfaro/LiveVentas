@@ -3,13 +3,14 @@ use liveventas_persistence::begin_identity;
 use support::*;
 use uuid::Uuid;
 
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 7] = [
     "products",
     "variants",
     "inventory",
     "stock_movements",
     "customers",
     "catalog_requests",
+    "variant_price_changes",
 ];
 
 #[tokio::test(flavor = "current_thread")]
@@ -581,6 +582,14 @@ async fn all_catalog_rows_are_hidden_across_tenants_and_customer_insert_is_membe
         .await
         .unwrap();
     PgCatalog::new(&mut c)
+        .set_price(SetVariantPrice {
+            actor: actor(t),
+            variant: v.id,
+            price: PriceMinor::new(5500).unwrap(),
+        })
+        .await
+        .unwrap();
+    PgCatalog::new(&mut c)
         .adjust_stock(adjustment(t, v.id, 1))
         .await
         .unwrap();
@@ -721,4 +730,119 @@ async fn concurrent_customer_alias_is_unique_and_revoked_seller_cannot_replay() 
         b_store.create_customer(seller_command).await,
         Err(StoreError::NotFound)
     ));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn price_changes_are_serialized_audited_and_replayed() {
+    let shop = tenant().await;
+    let other = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let mut left = PgCatalog::new(&mut a);
+    let mut right = PgCatalog::new(&mut b);
+    let variant = left
+        .create_variant(create(shop, "PRECIO-1"))
+        .await
+        .unwrap()
+        .id;
+    let change = |actor, cents| SetVariantPrice {
+        actor,
+        variant,
+        price: PriceMinor::new(cents).unwrap(),
+    };
+    let first = change(actor(shop), 6000);
+    let (written, duplicate) = tokio::join!(left.set_price(first), right.set_price(first));
+    let written = written.unwrap();
+    assert_eq!(duplicate.unwrap(), written);
+    assert_eq!(
+        (written.previous_price_minor, written.price_minor),
+        (4990, 6000)
+    );
+    assert_eq!(
+        left.set_price(change(first.actor, 7000)).await,
+        Err(StoreError::Conflict)
+    );
+    let mut seller_actor = actor(shop);
+    seller_actor.user = user(3);
+    assert_eq!(
+        left.set_price(change(seller_actor, 0)).await,
+        Err(StoreError::Forbidden)
+    );
+    assert_eq!(
+        left.set_price(change(actor(other), 0)).await,
+        Err(StoreError::NotFound)
+    );
+
+    let zero = left.set_price(change(actor(shop), 0)).await.unwrap();
+    assert_eq!((zero.previous_price_minor, zero.price_minor), (6000, 0));
+    assert_eq!(left.set_price(first).await.unwrap(), written);
+    assert_eq!(
+        left.set_price(change(actor(shop), 0)).await,
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(
+        left.list_variants(
+            user(3),
+            shop,
+            VariantSearch {
+                page: CatalogPage {
+                    after: Uuid::nil(),
+                    limit: 20
+                },
+                active: true,
+                query: "PRECIO-1".into(),
+            }
+        )
+        .await
+        .unwrap()
+        .items[0]
+            .price_minor,
+        0
+    );
+
+    let mut collision = actor(shop);
+    collision.request_id = first.actor.request_id;
+    assert_eq!(
+        left.set_price(change(collision, 500)).await,
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(
+        admin(&format!(
+            "SELECT c.revision,c.previous_price_minor,c.price_minor,a.event_type
+             FROM liveventas_private.variant_price_changes c JOIN liveventas_private.audit_events a ON a.id=c.request_id
+             WHERE c.tenant_id='{shop}' AND c.variant_id='{variant}' ORDER BY c.revision"
+        )).trim(),
+        "1|4990|6000|SET_VARIANT_PRICE\n2|6000|0|SET_VARIANT_PRICE"
+    );
+
+    let tx = begin_identity(&mut a, user(1)).await.unwrap();
+    let insert = "INSERT INTO liveventas_private.variant_price_changes
+        (tenant_id,variant_id,actor_id,key,request_id,revision,previous_price_minor,price_minor)
+        VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,gen_random_uuid(),gen_random_uuid(),3,0,9000)";
+    code(
+        tx.execute(
+            insert,
+            &[
+                &shop.to_string(),
+                &variant.to_string(),
+                &user(1).to_string(),
+            ],
+        )
+        .await
+        .unwrap_err(),
+        "42501",
+    );
+    tx.rollback().await.unwrap();
+    let tx = begin_identity(&mut a, user(2)).await.unwrap();
+    let count: i64 = tx
+        .query_one(
+            "SELECT count(*) FROM liveventas_private.variant_price_changes",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(count, 0);
+    tx.rollback().await.unwrap();
 }

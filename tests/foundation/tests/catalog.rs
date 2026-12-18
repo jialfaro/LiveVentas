@@ -459,3 +459,76 @@ fn customer_aliases_are_reusable_within_their_channel_and_private_to_the_store()
     owner.call("POST", "/v1/auth/logout", None);
     member.call("POST", "/v1/auth/logout", None);
 }
+
+#[test]
+fn owner_changes_a_variant_price_over_https_and_retries_the_original_result() {
+    let mut owner = Browser::default();
+    let mut seller = Browser::default();
+    support::signup(&mut owner);
+    let (_, _, seller_id) = support::signup(&mut seller);
+    let tenant = endpoint_tenant(&owner);
+    let root = format!("/v1/tenants/{tenant}");
+    let first = write(
+        &owner,
+        "POST",
+        &format!("{root}/products"),
+        product("PRECIO-HTTPS"),
+    );
+    assert_eq!(first.status, 201);
+    let variant = first.body["id"].as_str().unwrap();
+    let path = format!("{root}/variants/{variant}/price");
+    let price = json!({"price_minor":7500});
+
+    expect_error(
+        owner.custom("PATCH", &path, Some(price.clone()), false, Some(ORIGIN)),
+        403,
+        "CSRF_REJECTED",
+    );
+    expect_error(
+        write(&seller, "PATCH", &path, price.clone()),
+        404,
+        "NOT_FOUND",
+    );
+    support::fixture_plan(tenant.parse().unwrap());
+    assert_eq!(
+        write(
+            &owner,
+            "POST",
+            &format!("{root}/memberships"),
+            json!({"user_id":seller_id})
+        )
+        .status,
+        201
+    );
+    expect_error(
+        write(&seller, "PATCH", &path, price.clone()),
+        403,
+        "FORBIDDEN",
+    );
+    expect_error(
+        write(&owner, "PATCH", &path, json!({"price_minor":-1})),
+        422,
+        "VALIDATION_FAILED",
+    );
+
+    let key = Uuid::new_v4();
+    let changed = write_as(&owner, "PATCH", &path, price.clone(), key);
+    assert_eq!(changed.status, 200);
+    assert_eq!(
+        changed.body,
+        json!({"variant_id":variant,"previous_price_minor":4990,"price_minor":7500})
+    );
+    expect_error(
+        write_as(&owner, "PATCH", &path, json!({"price_minor":8000}), key),
+        409,
+        "CONFLICT",
+    );
+    let latest = write(&owner, "PATCH", &path, json!({"price_minor":8000}));
+    assert_eq!(latest.body["previous_price_minor"], 7500);
+    assert_eq!(
+        write_as(&owner, "PATCH", &path, price, key).body,
+        changed.body
+    );
+    let listed = seller.call("GET", &format!("{root}/variants?q=PRECIO-HTTPS"), None);
+    assert_eq!(listed.body["items"][0]["price_minor"], 8000);
+}

@@ -138,5 +138,13 @@ recibos deben incluir su posición en la cadena desde esta versión.
   abono tardío. El caso pasó de forma aislada y al repetir la suite. La
   aserción ahora informa el estado HTTP y el código al fallar.
 
-La [revisión del gate de 004](gate-review.md) recoge las pruebas de T010-B,
-la auditoría de dependencias y la decisión pendiente sobre edición de precio.
+## Cierre de T010-B
+
+OWNER puede abrir **Catálogo → Cambiar precio** en la variante. El nuevo
+valor aplica a los pedidos siguientes y queda ligado a un evento de auditoría
+con ambos importes. La prueba de congelamiento compara una reserva previa y
+otra posterior usando los cambios reales de precio y plazo.
+
+Aplicar la migración y usar el Worker de la misma versión para que catálogo
+y checkout consulten los nuevos cambios de precio.
+[Evidencia y estado del gate de 004](gate-review.md).

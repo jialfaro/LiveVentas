@@ -1,5 +1,6 @@
 //! Checkout transaccional: cuota, stock, venta confirmada e historial.
 use crate::{
+    catalog::{EFFECTIVE_PRICE, PRICE_HISTORY_JOIN},
     reservations::reconcile_variants,
     stock::{self, Movement, StockActor},
     transaction::{begin_commerce, canonical, db, lock, read_member, set_context},
@@ -135,12 +136,16 @@ async fn prices(
     tenant: &str,
     variants: &[String],
 ) -> StoreResult<BTreeMap<Uuid, CatalogLine>> {
-    let rows = tx
-        .query_typed(
-            "SELECT v.id::text,v.active,v.sku,v.price_minor,p.name
+    let query = format!(
+        "SELECT v.id::text,v.active,v.sku,{EFFECTIVE_PRICE},p.name
          FROM liveventas_private.variants v JOIN liveventas_private.products p
            ON p.tenant_id=v.tenant_id AND p.id=v.product_id
-         WHERE v.tenant_id=$1::uuid AND v.id=ANY($2::text[]::uuid[])",
+         {PRICE_HISTORY_JOIN}
+         WHERE v.tenant_id=$1::uuid AND v.id=ANY($2::text[]::uuid[])"
+    );
+    let rows = tx
+        .query_typed(
+            &query,
             &[(&tenant, Type::TEXT), (&variants, Type::TEXT_ARRAY)],
         )
         .await

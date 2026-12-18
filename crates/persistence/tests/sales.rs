@@ -3,7 +3,7 @@ mod support;
 use liveventas_application::{
     catalog::{
         AdjustStock, CatalogActor, CatalogPage, CatalogStore, CreateCustomer, CreateVariant,
-        ProductTarget, VariantInput, VariantSearch,
+        ProductTarget, SetVariantPrice, VariantInput, VariantSearch,
     },
     live::{CloseLive, LiveActor, LiveStore, StartLive},
     reports::{ExportPage, SalesReports},
@@ -770,7 +770,19 @@ async fn hold_freezes_price_and_deadline_and_shares_checkout_quota_and_key() {
     assert_eq!(held.detail.items[0].unit_price_minor, 4990);
     assert_eq!(reservation_stock(shop, item), "5|2");
     assert_eq!(admin(&format!("SELECT count(*) FROM liveventas_private.orders WHERE tenant_id='{shop}' AND id='{id}' AND expires_at>=created_at+interval '24 hours' AND expires_at<=clock_timestamp()+interval '24 hours';")).trim(), "1");
-    admin(&format!("UPDATE liveventas_private.variants SET price_minor=9000 WHERE tenant_id='{shop}' AND id='{item}'; UPDATE liveventas_private.tenants SET reservation_ttl_minutes=60 WHERE id='{shop}';"));
+    PgCatalog::new(&mut c)
+        .set_price(SetVariantPrice {
+            actor: catalog_actor(shop),
+            variant: item,
+            price: PriceMinor::new(9000).unwrap(),
+        })
+        .await
+        .unwrap();
+    let mut sales = PgSales::new(&mut c);
+    sales
+        .set_reservation_ttl(operator(shop, user(1)), ReservationTtl::new(60).unwrap())
+        .await
+        .unwrap();
     let mut retry = sale(shop, user(3), buyer, &[(item, 2)]);
     retry.actor.key = actor.key;
     assert_eq!(sales.hold(retry).await.unwrap(), held);

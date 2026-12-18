@@ -20,6 +20,9 @@ rutas están incorporadas en el [contrato activo](../../../contracts/openapi.jso
   OWNER y afecta las altas siguientes. La unidad es el minuto y el valor
   inicial es 1440. Reintentar la escritura con la misma clave devuelve el
   resultado original.
+- PATCH variants/{variantId}/price registra como OWNER un nuevo precio en
+  céntimos PEN y devuelve el precio anterior y el aplicado. El precio entra
+  en vigor para los pedidos siguientes. [Ruta en OpenAPI](../../../contracts/openapi.json).
 
 Mismo origen, sesión activa y respuestas privadas no almacenables. Las
 escrituras requieren CSRF e Idempotency-Key UUID. El saldo y el vencimiento

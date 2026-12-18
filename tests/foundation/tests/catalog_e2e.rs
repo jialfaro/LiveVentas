@@ -55,6 +55,15 @@ fn store_catalog_and_customer_reuse_work_in_desktop_and_mobile() {
     browser.click("#save-variant");
     wait_text(&browser, "#variant-results", "S/ 49.90");
     wait_text(&browser, "#variant-quota", "1 de 20");
+    browser.click(".edit-variant-price");
+    let heading = browser.wait("#variant-price-title");
+    assert_eq!(
+        browser.call("GET", "/element/active", None)["element-6066-11e4-a52e-4f735466cecf"],
+        heading
+    );
+    browser.fill("#new-variant-price", "59,90");
+    browser.click("#save-variant-price");
+    wait_text(&browser, "#variant-results", "S/ 59.90");
 
     browser.click(".open-movements");
     let heading = browser.wait("#stock-details h2");

@@ -11,6 +11,9 @@ use tokio_postgres::{
     Client, Row, Transaction,
 };
 
+mod prices;
+pub(super) use prices::{EFFECTIVE_PRICE, PRICE_HISTORY_JOIN};
+
 pub struct PgCatalog<'a> {
     client: &'a mut Client,
     #[cfg(feature = "test-support")]
@@ -96,12 +99,7 @@ async fn begin<'a>(
         ],
     )
     .await?;
-    let rows=tx.query_typed("SELECT role FROM liveventas_private.memberships WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",&[(&actor.tenant.to_string(),Type::TEXT),(&actor.user.to_string(),Type::TEXT)]).await.map_err(db)?;
-    let own = rows.first().ok_or(StoreError::NotFound)?;
-    let role = own.get::<_, &str>(0);
-    if role != "OWNER" && !(role == "SELLER" && operation == "CREATE_CUSTOMER") {
-        return Err(StoreError::Forbidden);
-    }
+    check_role(&tx, actor, operation == "CREATE_CUSTOMER").await?;
     let rows = tx.query_typed(
         r#"SELECT request_hash,product_id::text,variant_id::text,movement_id::text,actor_id::text,
                   product_name,sku,size,color,price_minor,active,on_hand,reserved,delta_on_hand,reason,
@@ -124,6 +122,29 @@ async fn begin<'a>(
     }
     Ok((tx, prior))
 }
+async fn check_role(
+    tx: &Transaction<'_>,
+    actor: CatalogActor,
+    allow_seller: bool,
+) -> StoreResult<()> {
+    let row = tx
+        .query_typed_opt(
+            "SELECT role FROM liveventas_private.memberships
+         WHERE tenant_id=$1::uuid AND user_id=$2::uuid AND status='ACTIVE'",
+            &[
+                (&actor.tenant.to_string(), Type::TEXT),
+                (&actor.user.to_string(), Type::TEXT),
+            ],
+        )
+        .await
+        .map_err(db)?
+        .ok_or(StoreError::NotFound)?;
+    match row.get::<_, &str>(0) {
+        "OWNER" => Ok(()),
+        "SELLER" if allow_seller => Ok(()),
+        _ => Err(StoreError::Forbidden),
+    }
+}
 async fn capacity(tx: &Transaction<'_>, tenant: Uuid) -> StoreResult<()> {
     lock(tx, &["catalog-capacity", &tenant.to_string()]).await?;
     let rows=tx.query_typed("SELECT p.max_variants,(SELECT count(*) FROM liveventas_private.variants v WHERE v.tenant_id=s.tenant_id AND v.active) AS used FROM liveventas_private.subscriptions s JOIN liveventas_private.plans p ON p.code=s.plan_code WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'",&[(&tenant.to_string(),Type::TEXT)]).await.map_err(db)?;
@@ -133,12 +154,17 @@ async fn capacity(tx: &Transaction<'_>, tenant: Uuid) -> StoreResult<()> {
     }
     Ok(())
 }
-const SELECT_VARIANT: &str = r#"SELECT v.id::text AS variant_id,p.id::text AS product_id,
-    p.name AS product_name,v.sku,v.size,v.color,v.price_minor,v.active,i.on_hand,i.reserved,
+fn select_variant() -> String {
+    format!(
+        r#"SELECT v.id::text AS variant_id,p.id::text AS product_id,
+    p.name AS product_name,v.sku,v.size,v.color,{EFFECTIVE_PRICE},v.active,i.on_hand,i.reserved,
     to_char(v.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS result_created_at
     FROM liveventas_private.variants v
     JOIN liveventas_private.products p ON p.tenant_id=v.tenant_id AND p.id=v.product_id
-    JOIN liveventas_private.inventory i ON i.tenant_id=v.tenant_id AND i.variant_id=v.id"#;
+    JOIN liveventas_private.inventory i ON i.tenant_id=v.tenant_id AND i.variant_id=v.id
+    {PRICE_HISTORY_JOIN}"#
+    )
+}
 
 async fn get_variant(
     tx: &Transaction<'_>,
@@ -147,7 +173,8 @@ async fn get_variant(
     for_share: bool,
 ) -> StoreResult<VariantView> {
     let query = format!(
-        "{SELECT_VARIANT} WHERE v.tenant_id=$1::uuid AND v.id=$2::uuid {}",
+        "{} WHERE v.tenant_id=$1::uuid AND v.id=$2::uuid {}",
+        select_variant(),
         if for_share { "FOR SHARE OF v" } else { "" }
     );
     let rows = tx
@@ -295,10 +322,11 @@ impl CatalogStore for PgCatalog<'_> {
         let actor = StockActor::for_read(&tx, user, tenant).await?;
         let tenant = tenant.to_string();
         let query = format!(
-            "{SELECT_VARIANT}
+            "{}
              WHERE v.tenant_id=$1::uuid AND v.id>$2::uuid AND v.active=$3
                AND (v.sku ILIKE $4 ESCAPE '!' OR p.name ILIKE $4 ESCAPE '!')
-             ORDER BY v.id LIMIT $5"
+             ORDER BY v.id LIMIT $5",
+            select_variant()
         );
         let after = search.page.after.to_string();
         let query_value = search_pattern(&search.query);
@@ -438,6 +466,9 @@ impl CatalogStore for PgCatalog<'_> {
         remember_variant(&tx, command.actor, op, &hash, &result).await?;
         tx.commit().await.map_err(db)?;
         Ok(result)
+    }
+    async fn set_price(&mut self, command: SetVariantPrice) -> StoreResult<VariantPriceChange> {
+        prices::record(self.client, command).await
     }
     async fn adjust_stock(&mut self, command: AdjustStock) -> StoreResult<MovementView> {
         if command.delta == 0 {

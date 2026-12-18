@@ -5,6 +5,7 @@
 | Entidad | Cambio previsto |
 | --- | --- |
 | tenants | `reservation_ttl_minutes` de 001 tiene valor inicial 1440. OWNER vigente puede modificarlo para las reservas siguientes. |
+| variants y variant_price_changes | La variante conserva su precio inicial. El historial por variante guarda ambos precios, actor, clave, fecha y referencia a auditoría. Catálogo y checkout usan el último cambio. |
 | reservation_settings_requests | Guardar el plazo anterior y el aplicado por tienda, actor y clave, con RLS y FK compuesta. Actualizar la tienda y registrar auditoría en la misma transacción. |
 | orders | RESERVATION nace HELD con expires_at fijo. La consulta obtiene `confirmed_at` del asiento de historial de la conversión. Los datos de venta de 003 conservan su fecha de alta. |
 | order_items | Conservar FK de tienda, cantidad y datos congelados. Retener y consumir las mismas líneas. |
@@ -73,3 +74,9 @@ PostgreSQL. Reconcilia los vencimientos de las filas de esa página en orden
 de UUID antes de responder. La configuración del plazo comparte el lock de
 comercio con el alta. Repetir un cambio devuelve el plazo aplicado por esa
 solicitud, mientras que la consulta de configuración devuelve el vigente.
+
+Cambiar un precio usa el mismo lock de comercio que el checkout. OWNER
+registra un asiento que referencia su evento de auditoría y el precio de la
+revisión anterior. El primer asiento parte del precio inicial. La clave
+reutilizada con el mismo importe y variante devuelve el asiento original.
+El pedido conserva siempre el precio de la línea que ya se guardó.

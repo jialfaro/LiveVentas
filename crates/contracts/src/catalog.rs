@@ -26,6 +26,20 @@ pub struct SetVariantActiveRequest {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct SetVariantPriceRequest {
+    pub price_minor: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VariantPriceChangeResponse {
+    pub variant_id: Uuid,
+    pub previous_price_minor: i64,
+    pub price_minor: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AdjustStockRequest {
     pub delta_on_hand: i64,
     pub reason: String,

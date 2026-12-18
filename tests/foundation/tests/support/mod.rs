@@ -133,6 +133,8 @@ fn validate_public_contract(url: &str, method: &str, request: Option<&Value>, re
         serde_json::from_value::<catalog::MovementList>(reply.body.clone()).is_ok()
     } else if path.ends_with("/adjustments") {
         serde_json::from_value::<catalog::MovementResponse>(reply.body.clone()).is_ok()
+    } else if path.ends_with("/price") {
+        serde_json::from_value::<catalog::VariantPriceChangeResponse>(reply.body.clone()).is_ok()
     } else if path.ends_with("/customers") {
         if method == "GET" {
             serde_json::from_value::<catalog::CustomerList>(reply.body.clone()).is_ok()

@@ -47,6 +47,7 @@ fn allowed_methods(path: &str) -> Option<&'static str> {
                     "POST"
                 }
                 ["", "v1", "tenants", id, "variants", variant]
+                | ["", "v1", "tenants", id, "variants", variant, "price"]
                     if !id.is_empty() && !variant.is_empty() =>
                 {
                     "PATCH"

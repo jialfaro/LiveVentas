@@ -50,6 +50,7 @@ pub(crate) fn CatalogPanel(work: Workspace, owner: bool) -> impl IntoView {
     let inactive = RwSignal::new(false);
     let details = RwSignal::new(None::<(Uuid, String)>);
     let target = RwSignal::new(None::<(Uuid, String)>);
+    let price_target = RwSignal::new(None::<(Uuid, String, i64)>);
     let editor = NodeRef::<leptos::html::Div>::new();
     let quota_full = move || {
         state.list.with(|page| {
@@ -126,6 +127,13 @@ pub(crate) fn CatalogPanel(work: Workspace, owner: bool) -> impl IntoView {
                                         target.set(Some((product, product_name.clone())));
                                         if let Some(form) = editor.get_untracked() { let _ = form.focus(); }
                                     }>"Agregar variante"</button>
+                                <button type="button" class="secondary edit-variant-price"
+                                    disabled=move || work.busy.get()
+                                    on:click={
+                                        let selected_sku = item.sku.clone();
+                                        let current = item.price_minor;
+                                        move |_| price_target.set(Some((id, selected_sku.clone(), current)))
+                                    }>"Cambiar precio"</button>
                             })}
                         </div>
                     </li>
@@ -137,12 +145,93 @@ pub(crate) fn CatalogPanel(work: Workspace, owner: bool) -> impl IntoView {
         </Show>
         </div>
         <Show when=move || owner>
-            <div class="catalog-editor" tabindex="-1" node_ref=editor><VariantForm state target /></div>
+            <div class="catalog-editor" tabindex="-1" node_ref=editor>
+                <For each=move || price_target.get() key=|(id, _, _)| *id
+                    children=move |(id, sku, current)| view! {
+                        <PriceEditor state id sku current close=Callback::new(move |()| price_target.set(None)) />
+                    }/>
+                <VariantForm state target />
+            </div>
         </Show>
         </div>
         <For each=move || details.get() key=|(id, _)| *id children=move |(id, sku)| view! {
             <Movements state id sku owner close=Callback::new(move |()| details.set(None)) />
         }/>
+    }
+}
+
+#[component]
+fn PriceEditor(
+    state: InventoryState,
+    id: Uuid,
+    sku: String,
+    current: i64,
+    close: Callback<()>,
+) -> impl IntoView {
+    let work = state.work;
+    let amount = RwSignal::new(String::new());
+    let key = RwSignal::new(Uuid::new_v4());
+    let heading = NodeRef::<leptos::html::H2>::new();
+    Effect::new(move |_| {
+        if let Some(node) = heading.get() {
+            let _ = node.focus();
+        }
+    });
+    let save = move |event: web_sys::SubmitEvent| {
+        event.prevent_default();
+        let Some(cents) = parse_price(&amount.get_untracked()) else {
+            work.message
+                .set("Ingresa un precio válido en soles, con hasta dos decimales.".into());
+            return;
+        };
+        if cents == current {
+            work.message
+                .set("Ingresa un precio distinto del que se muestra.".into());
+            return;
+        }
+        let key = key.get_untracked();
+        work.run(async move {
+            let payload = serde_json::to_value(SetVariantPriceRequest { price_minor: cents })
+                .map_err(|_| "Solicitud inválida")?;
+            let data = work
+                .write("PATCH", &format!("/variants/{id}/price"), payload, key)
+                .await?;
+            let result: VariantPriceChangeResponse =
+                serde_json::from_value(data).map_err(|_| "Respuesta inesperada del servicio")?;
+            if work.busy.try_get_untracked().is_none() {
+                return Ok(());
+            }
+            close.run(());
+            let message = if state.load(false).await.is_ok() {
+                format!(
+                    "Precio guardado de {} a {}.",
+                    price_text(result.previous_price_minor),
+                    price_text(result.price_minor)
+                )
+            } else {
+                "Precio guardado. Actualiza la búsqueda para consultar el catálogo.".into()
+            };
+            work.message.try_set(message);
+            Ok(())
+        });
+    };
+    view! {
+        <section class="commerce-form" id="variant-price-editor" aria-labelledby="variant-price-title">
+            <h2 id="variant-price-title" tabindex="-1" node_ref=heading>"Cambiar precio de "{sku}</h2>
+            <p>"Precio actual "{price_text(current)}". El cambio aplica a pedidos nuevos."</p>
+            <form on:submit=save>
+                <fieldset disabled=move || work.busy.get()>
+                    <label for="new-variant-price">"Nuevo precio en soles"</label>
+                    <input id="new-variant-price" inputmode="decimal" required maxlength="20"
+                        prop:value=move || amount.get()
+                        on:input=move |event| change(amount, key, event) />
+                    <div class="commerce-actions">
+                        <button id="save-variant-price">"Guardar precio"</button>
+                        <button type="button" class="secondary" on:click=move |_| close.run(())>"Cerrar"</button>
+                    </div>
+                </fieldset>
+            </form>
+        </section>
     }
 }
 

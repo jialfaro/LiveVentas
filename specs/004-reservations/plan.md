@@ -3,8 +3,9 @@
 Rama `004-reservations` · [Especificación](spec.md) ·
 [Gate local de 003](../003-live-sales/gate-review.md)
 
-T009-A a T009-E y T010-A verificadas. Leptos permite operar las reservas desde
-el carrito y desde la lista de tienda mediante la API Rust.
+T009-A a T009-E y T010 verificadas. Leptos opera las reservas desde el carrito
+y la lista de tienda. Catálogo registra cambios de precio auditados para
+pedidos futuros.
 [Evidencia local](quickstart.md) y [revisión del gate](gate-review.md).
 
 ## Objetivo
@@ -41,8 +42,8 @@ cero y ejecución local, con CI Linux pendiente por la incidencia de 001.
 - `crates/domain/src/{inventory,reservations,settlement}.rs` para stock y transiciones.
 - `crates/application/src/reservations.rs` y `crates/persistence/src/` para los casos
   de uso, reconciliación y escritura transaccional.
-- `supabase/migrations/` amplía pedidos, ledger, inventario, configuración y
-  permisos con nueve migraciones verificadas por hash.
+- `supabase/migrations/` amplía pedidos, ledger, inventario, configuración,
+  precios y permisos con diez migraciones verificadas por hash.
 - `apps/api/src/`, `crates/contracts/src/` y `contracts/openapi.json` contienen
   las rutas verificadas de reservas y los formatos existentes de 003.
 - `apps/web/src/sales/` integra el carrito y la gestión de reservas.

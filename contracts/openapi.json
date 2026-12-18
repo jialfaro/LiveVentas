@@ -2878,6 +2878,88 @@
         ],
         "summary": "Actualizar como OWNER el TTL de futuras reservas."
       }
+    },
+    "/tenants/{tenantId}/variants/{variantId}/price": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/variantIdPath"
+        }
+      ],
+      "patch": {
+        "operationId": "setVariantPrice",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cambio auditado con el precio anterior y el aplicado. Una repetición idempotente devuelve ese mismo cambio.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantPriceChangeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetVariantPriceRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Cambiar como OWNER el precio para ventas y reservas futuras."
+      }
     }
   },
   "components": {
@@ -4542,6 +4624,45 @@
             "format": "int32",
             "minimum": 1,
             "maximum": 2147483647
+          }
+        }
+      },
+      "SetVariantPriceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "price_minor"
+        ],
+        "properties": {
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "VariantPriceChangeResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "variant_id",
+          "previous_price_minor",
+          "price_minor"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "previous_price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       }

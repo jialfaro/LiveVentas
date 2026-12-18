@@ -309,6 +309,29 @@ pub async fn handle(
                 .map_err(failure)?;
             json(&variant_dto(view), 200)
         }
+        ["variants", variant, "price"] => {
+            let actor = actor(req)?;
+            let variant = uuid(variant)?;
+            let data: SetVariantPriceRequest = body(req).await?;
+            let price =
+                PriceMinor::new(data.price_minor).map_err(|_| failure(StoreError::Invalid))?;
+            let change = store
+                .set_price(SetVariantPrice {
+                    actor,
+                    variant,
+                    price,
+                })
+                .await
+                .map_err(failure)?;
+            json(
+                &VariantPriceChangeResponse {
+                    variant_id: change.variant_id,
+                    previous_price_minor: change.previous_price_minor,
+                    price_minor: change.price_minor,
+                },
+                200,
+            )
+        }
         ["variants", variant, "adjustments"] => {
             let actor = actor(req)?;
             let variant = uuid(variant)?;
