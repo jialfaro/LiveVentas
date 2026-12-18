@@ -26,6 +26,9 @@ sin reescribir el historial ni reiniciar los contadores.
 - `operator_memberships` guarda el rol global y su estado por usuario.
   `operator_membership_events` registra altas y revocaciones aplicadas con
   acceso local controlado, junto con el actor PostgreSQL y la fecha.
+  El alta o la rotación registra el UUID del factor TOTP verificado en
+  Supabase Auth. Un cambio de factor o estado genera una nueva revisión.
+  Las membresías anteriores a T012-B requieren aprobar su factor.
 - `operator_subscription_activations` vincula de forma inmutable cada
   activación con su tienda y período, el operador verificado, la solicitud
   y la clave de reintento. El alta del período y su auditoría se confirman
@@ -34,3 +37,8 @@ sin reescribir el historial ni reiniciar los contadores.
   contadores bajo RLS. La credencial comercial conserva sus políticas de
   tienda. Los roles de aplicación carecen de escritura sobre membresías
   de operador y su historial de acceso.
+- El Worker verifica el token de la sesión con Auth, el nivel AAL2 y que el
+  factor aprobado siga verificado. La cookie HttpOnly de operador contiene
+  una firma vinculada al usuario, a la sesión, al factor y a la revisión
+  de la membresía. Caduca a los 15 minutos. El acceso de datos vuelve a
+  comprobar la revisión bajo el bloqueo compartido de la membresía.

@@ -109,7 +109,7 @@ fn execute() -> Result<(), String> {
         Some("prepare-postgres") => postgres::prepare(&root),
         Some("test-postgres-probe") => postgres::test(&root),
         Some("migrate-foundation") => postgres::migrate(&root),
-        Some("operator-access") => postgres::operator_access(&root, env::args().nth(2), env::args().nth(3)),
+        Some("operator-access") => postgres::operator_access(&root, env::args().nth(2), env::args().nth(3), env::args().nth(4)),
         Some("test-rls-worker") => postgres::test_rls(&root),
         Some("test-data-api") => postgres::test_data_api(&root),
         Some("test-db-constraints") => postgres::test_constraints(),

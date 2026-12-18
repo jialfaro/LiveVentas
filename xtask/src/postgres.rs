@@ -22,6 +22,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("202612180005", "202612180005_subscription_periods.sql"),
     ("202612180006", "202612180006_order_quota_calendar.sql"),
     ("202612180007", "202612180007_operator.sql"),
+    ("202612180008", "202612180008_operator_mfa.sql"),
 ];
 
 pub(crate) fn execute(program: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
@@ -93,21 +94,10 @@ fn valid_password(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-pub fn operator_access(
-    root: &Path,
-    action: Option<String>,
-    user: Option<String>,
-) -> Result<(), String> {
-    let status = match action.as_deref() {
-        Some("grant") => "ACTIVE",
-        Some("revoke") => "INACTIVE",
-        _ => return Err("Uso: cargo xtask operator-access grant|revoke UUID".into()),
-    };
-    let user = user
-        .ok_or("Indica el UUID del usuario sintético")?
-        .to_ascii_lowercase();
-    if user.len() != 36
-        || !user.bytes().enumerate().all(|(index, byte)| {
+fn local_uuid(input: Option<String>) -> Result<String, String> {
+    let value = input.ok_or("Falta UUID")?.to_ascii_lowercase();
+    if value.len() != 36
+        || !value.bytes().enumerate().all(|(index, byte)| {
             if matches!(index, 8 | 13 | 18 | 23) {
                 byte == b'-'
             } else {
@@ -117,16 +107,35 @@ pub fn operator_access(
     {
         return Err("UUID inválido".into());
     }
+    Ok(value)
+}
+
+pub fn operator_access(
+    root: &Path,
+    action: Option<String>,
+    user: Option<String>,
+    factor: Option<String>,
+) -> Result<(), String> {
+    let (status, factor) = match action.as_deref() {
+        Some("grant") => ("ACTIVE", local_uuid(factor)?),
+        Some("revoke") => ("INACTIVE", String::new()),
+        _ => {
+            return Err(
+                "Uso: cargo xtask operator-access grant UUID FACTOR_UUID | revoke UUID".into(),
+            )
+        }
+    };
+    let user = local_uuid(user)?;
     super::local_stack::check(root)?;
     let access = include_str!("../sql/operator_access.sql");
     let count = sql(&format!(
-        "BEGIN;\n\\set operator_user {user}\n\\set operator_status {status}\n{access}\nCOMMIT;\n"
+        "BEGIN;\n\\set operator_user {user}\n\\set operator_status {status}\n\\set operator_factor '{factor}'\n{access}\nCOMMIT;\n"
     ))?;
     if count.lines().any(|line| line == "1") {
         println!("Acceso de operador local actualizado y auditado.");
     } else {
         println!(
-            "Cero cambios. Comprueba el estado y que el correo confirmado sea de example.test."
+            "Cero cambios. Revisa la cuenta sintética, su estado y el factor TOTP verificado."
         );
     }
     Ok(())

@@ -11,10 +11,16 @@ use liveventas_persistence::{begin_identity, operator::PgOperator};
 use support::{admin, connect, connect_role, tenant, user};
 use uuid::Uuid;
 
-fn access(operator: Uuid, status: &str) {
+fn access(operator: Uuid, factor: Option<Uuid>) {
+    let status = if factor.is_some() {
+        "ACTIVE"
+    } else {
+        "INACTIVE"
+    };
+    let factor = factor.map(|id| id.to_string()).unwrap_or_default();
     let sql = include_str!("../../../xtask/sql/operator_access.sql");
     assert!(admin(&format!(
-        "BEGIN;\n\\set operator_user {operator}\n\\set operator_status {status}\n{sql}\nCOMMIT;"
+        "BEGIN;\n\\set operator_user {operator}\n\\set operator_status {status}\n\\set operator_factor '{factor}'\n{sql}\nCOMMIT;"
     ))
     .lines()
     .any(|line| line == "1"));
@@ -24,7 +30,13 @@ fn access(operator: Uuid, status: &str) {
 async fn operator_has_limited_grants_and_activation_rolls_back_with_audit() {
     let tenant = tenant().await;
     let operator = user(4);
-    access(operator, "ACTIVE");
+    let factor = Uuid::new_v4();
+    admin(&format!(
+        "INSERT INTO auth.mfa_factors(id,user_id,factor_type,status,created_at,updated_at)
+         SELECT '{factor}',id,'totp','verified',now(),now() FROM auth.users
+         WHERE id='{operator}' AND raw_app_meta_data->>'liveventas_fixture'='true'"
+    ));
+    access(operator, Some(factor));
     let mut commerce = connect().await;
     let tx = begin_identity(&mut commerce, user(1)).await.unwrap();
     for sql in [
@@ -43,9 +55,7 @@ async fn operator_has_limited_grants_and_activation_rolls_back_with_audit() {
     let mut client = connect_role("liveventas_operator", "operator.password").await;
     for identity in [user(1), user(3)] {
         assert!(matches!(
-            PgOperator(&mut client)
-                .list_tenants(identity, Uuid::nil(), 10)
-                .await,
+            PgOperator::access(&mut client, identity).await,
             Err(StoreError::Forbidden)
         ));
     }
@@ -94,7 +104,9 @@ async fn operator_has_limited_grants_and_activation_rolls_back_with_audit() {
         key,
         request_id,
     };
-    let mut store = PgOperator(&mut client);
+    let grant = PgOperator::access(&mut client, operator).await.unwrap();
+    assert_eq!(grant.factor, factor);
+    let mut store = PgOperator::new(&mut client, grant.revision);
     let result = store.activate(command(key, PaidPlan::Pro)).await.unwrap();
     assert_eq!(
         store.activate(command(key, PaidPlan::Pro)).await.unwrap(),
@@ -120,7 +132,7 @@ async fn operator_has_limited_grants_and_activation_rolls_back_with_audit() {
         "1"
     );
 
-    access(operator, "INACTIVE");
+    access(operator, None);
     assert_eq!(
         store.activate(command(key, PaidPlan::Pro)).await,
         Err(StoreError::Forbidden)
@@ -129,4 +141,10 @@ async fn operator_has_limited_grants_and_activation_rolls_back_with_audit() {
         store.history(operator, tenant, None, 5).await,
         Err(StoreError::Forbidden)
     ));
+    access(operator, Some(factor));
+    assert_eq!(
+        store.activate(command(key, PaidPlan::Pro)).await,
+        Err(StoreError::Forbidden)
+    );
+    access(operator, None);
 }

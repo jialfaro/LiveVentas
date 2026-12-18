@@ -132,6 +132,10 @@ fn validate_public_contract(url: &str, method: &str, request: Option<&Value>, re
         }
     } else if path == "/v1/tenants" && method == "GET" {
         serde_json::from_value::<TenantList>(reply.body.clone()).is_ok()
+    } else if path == "/v1/operator/session" {
+        serde_json::from_value::<operator::OperatorSessionResponse>(reply.body.clone()).is_ok()
+    } else if path == "/v1/operator/mfa" {
+        serde_json::from_value::<SessionResponse>(reply.body.clone()).is_ok()
     } else if path == "/v1/operator/tenants" {
         serde_json::from_value::<operator::OperatorTenantList>(reply.body.clone()).is_ok()
     } else if path.starts_with("/v1/operator/") {
@@ -481,11 +485,16 @@ pub fn fixture_subscription_period(tenant: uuid::Uuid, expired: bool) {
 }
 
 #[allow(dead_code)] // Solo se usa en la suite de operador.
-pub fn fixture_operator(user: uuid::Uuid, status: &str) {
-    assert!(matches!(status, "ACTIVE" | "INACTIVE"));
+pub fn fixture_operator(user: uuid::Uuid, factor: Option<uuid::Uuid>) {
+    let status = if factor.is_some() {
+        "ACTIVE"
+    } else {
+        "INACTIVE"
+    };
+    let factor = factor.map(|id| id.to_string()).unwrap_or_default();
     let sql = include_str!("../../../../xtask/sql/operator_access.sql");
     let output = synthetic_fixture_query(&format!(
-        "BEGIN;\n\\set operator_user {user}\n\\set operator_status {status}\n{sql}\nCOMMIT;\n"
+        "BEGIN;\n\\set operator_user {user}\n\\set operator_status {status}\n\\set operator_factor '{factor}'\n{sql}\nCOMMIT;\n"
     ));
     assert!(output.lines().any(|line| line == "1"));
 }

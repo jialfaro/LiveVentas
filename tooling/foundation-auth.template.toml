@@ -25,3 +25,8 @@ simple = { limit = 60, period = 60 }
 name = "TENANCY_LIMITER"
 namespace_id = "1002"
 simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "OPERATOR_MFA_LIMITER"
+namespace_id = "1003"
+simple = { limit = 8, period = 60 }

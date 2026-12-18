@@ -83,3 +83,34 @@ button.secondary { background: white; color: #174f39; }
 .reservation-warning { background: #fff3d6; border-inline-start: .25rem solid #9a640e; padding: .75rem; border-radius: .35rem; }
 .commerce .reservation-operation fieldset { border-block-start: 1px solid #d4ddd9; padding-block-start: .75rem; }
 .reservation-operation legend { padding-inline-end: .5rem; font-weight: 650; }
+
+.admin { --admin-ink: #19273c; --admin-accent: #26486f; --admin-line: #ccd6e2; color: var(--admin-ink); max-width: 72rem; margin: 0 auto; padding: 0 .75rem 2rem; }
+.admin-header { border-color: var(--admin-line); gap: .75rem; }
+.admin-header a { color: var(--admin-accent); }
+.admin > h1 { margin-block: 1.5rem .25rem; }
+.admin h2 { margin: 0 0 .9rem; font-size: 1.25rem; }
+.admin h3 { margin: 0; font-size: 1.04rem; overflow-wrap: anywhere; }
+.admin-feedback { color: #334d6b; margin: .65rem 0; }
+.admin-feedback:empty { margin: 0; }
+.admin-workspace { display: grid; gap: 1.2rem; align-items: start; padding-block: .8rem; }
+.admin-workspace > * { min-width: 0; }
+.admin-list, .admin-history { list-style: none; padding: 0; margin: 0; }
+.admin-list { display: grid; gap: .7rem; margin-block-end: .8rem; }
+.admin-card { background: #fff; border: 1px solid var(--admin-line); padding: 1rem; border-radius: .65rem; }
+.admin-auth { max-width: 28rem; margin-block: 1.2rem; }
+.admin form { width: 100%; margin-block: 1rem .7rem; }
+.admin form select { min-height: 2.75rem; padding: .6rem .8rem; border-radius: .5rem; border: 1px solid #708297; color: inherit; background: white; font: inherit; }
+.admin button { background: var(--admin-accent); border-color: var(--admin-accent); }
+.admin button.admin-secondary { background: #fff; color: var(--admin-accent); }
+.admin-row { display: flex; gap: .7rem; align-items: start; justify-content: space-between; }
+.admin-plan { color: #26486f; background: #e8eff9; font-weight: 700; padding: .2rem .5rem; border-radius: .3rem; font-size: .78rem; }
+.admin-quotas { display: flex; flex-wrap: wrap; gap: .65rem 1rem; margin: .7rem 0 .9rem; }
+.admin-quotas dt { color: #465d75; font-size: .85rem; }
+.admin-quotas dd { margin: .15rem 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.admin-confirm { display: flex; gap: .65rem; align-items: center; min-height: 2.75rem; }
+.admin-confirm input { width: 1.2rem; height: 1.2rem; min-height: 0; margin: 0; accent-color: var(--admin-accent); }
+.admin-history { margin-block: .65rem; }
+.admin-history li { border-top: 1px solid var(--admin-line); padding: .7rem 0; }
+.admin-history p { margin: .25rem 0; overflow-wrap: anywhere; font-size: .875rem; }
+@media (min-width: 54rem) { .admin-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (max-width: 38rem) { .admin { padding: 0; } .admin-header nav:empty { display: none; } }

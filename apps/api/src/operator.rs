@@ -1,7 +1,7 @@
 use crate::{
-    auth::body,
+    auth::{body, AuthConfig},
     http::{json, AppResult, Failure},
-    tenants::{authorize, connect_local, key, subscription_dto},
+    tenants::{connect_local, key, limit_user, subscription_dto},
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use liveventas_application::{
@@ -9,10 +9,12 @@ use liveventas_application::{
     StoreError,
 };
 use liveventas_contracts::operator::{
-    ActivateSubscriptionRequest, OperatorTenantList, OperatorTenantResponse, PaidPlanCode,
-    SubscriptionPeriodList, SubscriptionPeriodResponse,
+    ActivateSubscriptionRequest, OperatorSessionResponse, OperatorTenantList,
+    OperatorTenantResponse, PaidPlanCode, SubscriptionPeriodList, SubscriptionPeriodResponse,
+    VerifyOperatorMfa,
 };
-use liveventas_persistence::operator::PgOperator;
+use liveventas_contracts::ErrorCode;
+use liveventas_persistence::{operator::PgOperator, PgClient, PgConfig};
 use uuid::Uuid;
 use worker::{Context, Env, Method, Request, Response};
 
@@ -75,21 +77,74 @@ fn period_cursor(bytes: &[u8]) -> AppResult<&str> {
     std::str::from_utf8(bytes).map_err(|_| Failure::invalid())
 }
 
+async fn connect(env: &Env, ctx: &Context) -> AppResult<PgClient> {
+    if cfg!(feature = "local-development") {
+        return connect_local(env, ctx, "OPERATOR_DATABASE_URL", "liveventas_operator").await;
+    }
+    let binding = env.hyperdrive("OPERATOR_HYPERDRIVE")?;
+    let config: PgConfig = binding
+        .connection_string()
+        .parse()
+        .map_err(|_| Failure::unavailable())?;
+    if config.get_user() != Some("liveventas_operator") {
+        return Err(Failure::unavailable());
+    }
+    liveventas_persistence::connect_worker_tls(config, &binding.host(), binding.port(), ctx)
+        .await
+        .map_err(|_| Failure::unavailable())
+}
+
 pub async fn handle(
     req: &mut Request,
     env: &Env,
     ctx: &Context,
     request_id: Uuid,
 ) -> AppResult<Response> {
-    // La compilación de producción requiere el gate MFA de T012-B.
-    if !cfg!(feature = "local-development") {
-        return Err(Failure::unavailable());
-    }
-    let user = authorize(req, env).await?;
-    let mut client =
-        connect_local(env, ctx, "OPERATOR_DATABASE_URL", "liveventas_operator").await?;
-    let mut store = PgOperator(&mut client);
     let path = req.path();
+    let auth = AuthConfig::load(req, env)?;
+    let csrf_nonce = if req.method() == Method::Post {
+        Some(auth.csrf(req)?)
+    } else {
+        None
+    };
+    let identity = auth.operator_identity(req).await?;
+    let user = identity.user;
+    let limiter = if path == "/v1/operator/mfa" {
+        "OPERATOR_MFA_LIMITER"
+    } else {
+        "TENANCY_LIMITER"
+    };
+    limit_user(env, limiter, user).await?;
+    let mut client = connect(env, ctx).await?;
+    let grant = PgOperator::access(&mut client, user).await?;
+    if path == "/v1/operator/mfa" {
+        let input: VerifyOperatorMfa = body(req).await?;
+        return auth
+            .verify_operator(
+                identity,
+                grant,
+                &input.code,
+                &csrf_nonce.ok_or_else(Failure::csrf)?,
+            )
+            .await;
+    }
+    let verified = auth.operator_verified(req, &identity, grant)?;
+    if path == "/v1/operator/session" {
+        return json(
+            &OperatorSessionResponse {
+                mfa_verified: verified,
+            },
+            200,
+        );
+    }
+    if !verified {
+        return Err(Failure {
+            status: 403,
+            code: ErrorCode::MfaRequired,
+            message: "Verifica tu código de autenticador",
+        });
+    }
+    let mut store = PgOperator::new(&mut client, grant.revision);
     if path == "/v1/operator/tenants" {
         let (limit, cursor) = page(req)?;
         let after = cursor

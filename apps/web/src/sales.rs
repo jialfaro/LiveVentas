@@ -1,4 +1,5 @@
 //! Flujos de ventas para miembros de una tienda.
+use crate::lima_time;
 use crate::{
     catalog::{parse_price, price_text},
     store::{query_value, Feedback, StorePage, StoreWorkspace, Workspace},
@@ -7,7 +8,6 @@ use leptos::prelude::*;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
-use web_sys::js_sys::{Date, Intl::DateTimeFormatOptions};
 
 mod checkout;
 mod lives;
@@ -189,13 +189,4 @@ fn channel_name(channel: &str) -> &str {
         "MANUAL" => "Manual",
         _ => channel,
     }
-}
-
-fn lima_time(utc: &str) -> String {
-    let options = DateTimeFormatOptions::new();
-    options.set_time_zone("America/Lima");
-    Date::new(&utc.into())
-        .to_locale_string("es-PE", &options)
-        .as_string()
-        .unwrap_or_default()
 }

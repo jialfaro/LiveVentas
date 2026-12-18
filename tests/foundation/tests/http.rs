@@ -20,6 +20,7 @@ fn json_api_and_spa_share_origin_without_html_api_fallback() {
             503,
         ),
         ("GET", "/", true, 200),
+        ("GET", "/admin", true, 200),
         ("GET", "/fundamentos", true, 200),
         ("GET", "/login", true, 200),
         ("GET", "/registro", true, 200),

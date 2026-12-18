@@ -107,25 +107,38 @@ y CI Linux queda pendiente.
   dos pruebas OpenAPI, Clippy de persistencia, API Wasm y pruebas HTTPS,
   formato y guardas de repositorio. CI Linux queda pendiente.
 
-## Probar la autorización de operador
+## Probar la consola de operador
 
-Con Supabase local y una cuenta sintética confirmada de `example.test`, copiar
-el `user_id` devuelto por `GET /v1/auth/session` en la sesión de esa cuenta.
-El comando local usa acceso controlado a PostgreSQL. Cada cambio registra
-el UUID, el estado, el actor PostgreSQL y el instante.
+La suite local registra y verifica un factor TOTP real de Supabase Auth para
+cada operador sintético. Prueba MFA por HTTPS y el recorrido completo de
+`/admin` con Chrome.
 
 ```bash
 cargo xtask migrate-foundation
-cargo xtask prepare-auth
-cargo xtask operator-access grant <uuid-de-usuario-sintetico>
 cargo xtask test-auth
-cargo xtask operator-access revoke <uuid-de-usuario-sintetico>
 ```
 
-En local, un operador activo puede consultar el [contrato de operador](contracts/README.md)
-mediante la API HTTPS. La suite crea y revoca sus propias cuentas sintéticas.
-La consola Leptos y la verificación de MFA se implementarán en T012-B. Mientras
-tanto, la compilación de producción devuelve 503 en las rutas de operador.
+Para una sesión manual, preparar una cuenta confirmada de `example.test`
+y registrar y verificar su autenticador con Auth como parte del alta
+controlada del operador. El comando de alta necesita el UUID de la cuenta y
+el UUID del factor verificado. Aprobar el factor tras comprobar con el
+operador que corresponde a su autenticador. [Alta TOTP de Supabase](https://supabase.com/docs/guides/auth/auth-mfa/totp).
+
+```bash
+cargo xtask operator-access grant "$operator_user_uuid" "$operator_factor_uuid"
+cargo xtask prepare-auth
+cargo xtask build-auth
+tooling/wrangler/node_modules/.bin/wrangler dev --local \
+  --config .tools/foundation-auth/wrangler.toml \
+  --https-cert-path .tools/postgres-tls/server.crt \
+  --https-key-path .tools/postgres-tls/server.key
+```
+
+Abrir `https://127.0.0.1:8788/admin`, iniciar sesión y verificar el
+código del autenticador. Elegir una tienda, revisar sus cuotas e historial y
+confirmar el abono antes de activar un plan. Revocar el acceso local con
+`cargo xtask operator-access revoke "$operator_user_uuid"`. Cada cambio
+registra el estado, el actor PostgreSQL y el instante.
 
 ## Evidencia de T012-A
 
@@ -151,3 +164,29 @@ tanto, la compilación de producción devuelve 503 en las rutas de operador.
 - `cargo xtask build-foundation` y `cargo xtask test-http` pasaron.
   Wrangler local confirmó 503 al listar tiendas o solicitar una activación
   con el Worker compilado para producción. CI Linux queda pendiente.
+
+## Evidencia de T012-B
+
+- `cargo xtask verify-clean-foundation` pasó en `liveventas-clean-41e43cb0`
+  con 48 pruebas PostgreSQL y las suites locales HTTPS y Chrome. La primera
+  ejecución detectó una espera de bloqueo durante la prueba de revocación.
+  El caso quedó verificado tras liberar la transacción explícitamente al
+  rechazar una revisión de acceso.
+- HTTPS registró y verificó un TOTP real en Supabase Auth. Comprobó el rechazo
+  de un código incorrecto, CSRF y acceso a datos sin la cookie vigente, incluso
+  con una sesión AAL2. Una revocación seguida de una nueva concesión invalidó
+  la verificación anterior. El test unitario de la firma comprobó vencimiento
+  y vinculación a la sesión y a la revisión de la membresía.
+- Chrome probó inicio de sesión, MFA, listado, activación auditada de PRO,
+  historial en escritorio y móvil y cierre de sesión desde `/admin`.
+- `cargo xtask migrate-foundation` verificó 14 migraciones. La SHA-256 de
+  `202612180008_operator_mfa.sql` es
+  `481255954f10081588aca77b19f60294847cb9c45bc7b7d789759fdaac10a7c9`.
+  Pasaron `cargo xtask test-data-api`, `cargo xtask test-db-constraints`,
+  las pruebas OpenAPI y Clippy de los módulos modificados.
+- `cargo xtask build-foundation` y `cargo xtask test-http` verificaron
+  `/admin` y el rechazo de solicitudes de operador con la configuración
+  base del Worker en local. La configuración remota y CI Linux quedan pendientes.
+- Se reinició el stack habitual conservando sus volúmenes. Al comparar su
+  contenido antes y después, coincidieron los 198 pedidos y el período
+  de suscripción. Auth quedó con alta y verificación TOTP habilitadas.

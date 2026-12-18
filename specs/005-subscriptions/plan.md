@@ -25,8 +25,17 @@ operar sobre sus pedidos y reservas existentes.
 T012-A implementa la autorización independiente y las rutas de operador para
 consultar tiendas, revisar períodos y activar PRO o BUSINESS con auditoría.
 La activación comienza al confirmar el abono externo y dura un mes calendario
-en Lima. El incremento T012-B incorpora la consola Leptos en `/admin` y
-verifica MFA antes de habilitar las rutas de operador para el piloto.
+en Lima. T012-B añadió la consola Leptos en `/admin` y verificó el recorrido
+desde el inicio de sesión hasta la activación con MFA en el entorno local.
+El siguiente incremento es T013-A, con restauración, correo, exportación,
+carga y controles de costos.
+
+El operador usa un factor TOTP verificado durante el aprovisionamiento y
+aprobado por UUID. El Worker confirma la sesión con Supabase Auth y pide un
+código de ese factor antes de acceder a datos administrativos. La verificación
+queda ligada a la sesión y a la revisión de la membresía durante 15 minutos.
+Para un entorno remoto se requiere un binding PostgreSQL dedicado al rol de
+operador y el gate de despliegue.
 
 ## Contexto técnico
 

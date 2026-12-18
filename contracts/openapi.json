@@ -11,12 +11,98 @@
     }
   ],
   "paths": {
+    "/operator/session": {
+      "get": {
+        "operationId": "getOperatorSession",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Estado de MFA para un operador con membresía activa y factor TOTP aprobado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/operator/mfa": {
+      "post": {
+        "operationId": "verifyOperatorMfa",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyOperatorMfa"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verifica el código TOTP del factor aprobado y renueva las cookies HttpOnly de sesión y MFA.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/operator/tenants": {
       "get": {
         "operationId": "listOperatorTenants",
         "security": [
           {
-            "browserSession": []
+            "browserSession": [],
+            "operatorProof": []
           }
         ],
         "parameters": [
@@ -73,7 +159,7 @@
             "$ref": "#/components/responses/Error401"
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "$ref": "#/components/responses/Operator403"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -100,7 +186,8 @@
         "operationId": "listOperatorSubscriptionPeriods",
         "security": [
           {
-            "browserSession": []
+            "browserSession": [],
+            "operatorProof": []
           }
         ],
         "parameters": [
@@ -157,7 +244,7 @@
             "$ref": "#/components/responses/Error401"
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "$ref": "#/components/responses/Operator403"
           },
           "404": {
             "$ref": "#/components/responses/Error404"
@@ -178,6 +265,7 @@
         "security": [
           {
             "browserSession": [],
+            "operatorProof": [],
             "csrfHeader": []
           }
         ],
@@ -236,7 +324,7 @@
             "$ref": "#/components/responses/Error401"
           },
           "403": {
-            "$ref": "#/components/responses/Error403"
+            "$ref": "#/components/responses/Operator403"
           },
           "404": {
             "$ref": "#/components/responses/Error404"
@@ -3230,6 +3318,12 @@
   },
   "components": {
     "securitySchemes": {
+      "operatorProof": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-lv_operator",
+        "description": "Verificación TOTP de operador. Sin verificación vigente estas operaciones responden 403 MFA_REQUIRED."
+      },
       "browserSession": {
         "type": "apiKey",
         "in": "cookie",
@@ -3248,6 +3342,33 @@
       }
     },
     "schemas": {
+      "OperatorSessionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mfa_verified"
+        ],
+        "properties": {
+          "mfa_verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VerifyOperatorMfa": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "minLength": 6,
+            "maxLength": 6
+          }
+        }
+      },
       "ActivateSubscriptionRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5118,6 +5239,28 @@
       }
     },
     "responses": {
+      "Operator403": {
+        "description": "Permiso insuficiente o verificación TOTP requerida.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {"$ref": "#/components/schemas/ApiError"},
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["code", "message", "request_id"],
+                  "properties": {
+                    "code": {"type": "string", "enum": ["MFA_REQUIRED"]},
+                    "message": {"type": "string"},
+                    "request_id": {"type": "string", "format": "uuid"}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
       "Error400": {
         "description": "Formato inválido, campo desconocido o clave/cursor inválido.",
         "content": {

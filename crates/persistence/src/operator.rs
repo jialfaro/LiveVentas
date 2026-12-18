@@ -9,9 +9,42 @@ use liveventas_application::{
 use tokio_postgres::{types::Type, Client, Row, Transaction};
 use uuid::Uuid;
 
-pub struct PgOperator<'a>(pub &'a mut Client);
+pub struct PgOperator<'a> {
+    client: &'a mut Client,
+    revision: Uuid,
+}
 
-async fn begin(client: &mut Client, user: Uuid) -> StoreResult<Transaction<'_>> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct OperatorAccess {
+    pub factor: Uuid,
+    pub revision: Uuid,
+}
+
+impl<'a> PgOperator<'a> {
+    pub fn new(client: &'a mut Client, revision: Uuid) -> Self {
+        Self { client, revision }
+    }
+
+    pub async fn access(client: &mut Client, user: Uuid) -> StoreResult<OperatorAccess> {
+        let tx = lock_access(client, user).await?;
+        let access = active_access(&tx).await;
+        tx.commit().await.map_err(db)?;
+        access
+    }
+
+    async fn begin(&mut self, user: Uuid) -> StoreResult<Transaction<'_>> {
+        let tx = lock_access(self.client, user).await?;
+        match active_access(&tx).await {
+            Ok(grant) if grant.revision == self.revision => Ok(tx),
+            result => {
+                tx.rollback().await.map_err(db)?;
+                Err(result.err().unwrap_or(StoreError::Forbidden))
+            }
+        }
+    }
+}
+
+async fn lock_access(client: &mut Client, user: Uuid) -> StoreResult<Transaction<'_>> {
     let tx = crate::begin_identity(client, user).await.map_err(db)?;
     tx.batch_execute("SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='3s';")
         .await
@@ -23,14 +56,24 @@ async fn begin(client: &mut Client, user: Uuid) -> StoreResult<Transaction<'_>> 
     )
     .await
     .map_err(db)?;
-    let active = tx
-        .query_one("SELECT liveventas_private.is_active_operator()", &[])
-        .await
-        .map_err(db)?;
-    if !active.get::<_, bool>(0) {
-        return Err(StoreError::Forbidden);
-    }
     Ok(tx)
+}
+
+async fn active_access(tx: &Transaction<'_>) -> StoreResult<OperatorAccess> {
+    let row = tx
+        .query_opt(
+            "SELECT factor_id::text,access_revision::text FROM liveventas_private.operator_memberships
+             WHERE user_id=nullif(current_setting('liveventas.user_id',true),'')::uuid
+               AND status='ACTIVE' AND role='OPERATOR' AND factor_id IS NOT NULL",
+            &[],
+        )
+        .await
+        .map_err(db)?
+        .ok_or(StoreError::Forbidden)?;
+    Ok(OperatorAccess {
+        factor: Uuid::parse_str(row.get(0)).map_err(|_| StoreError::Unavailable)?,
+        revision: Uuid::parse_str(row.get(1)).map_err(|_| StoreError::Unavailable)?,
+    })
 }
 
 async fn require_tenant(tx: &Transaction<'_>, tenant: &str) -> StoreResult<()> {
@@ -98,7 +141,7 @@ impl OperatorStore for PgOperator<'_> {
         after: Uuid,
         limit: i64,
     ) -> StoreResult<Vec<OperatorTenant>> {
-        let tx = begin(self.0, user).await?;
+        let tx = self.begin(user).await?;
         if !(1..=51).contains(&limit) {
             return Err(StoreError::Invalid);
         }
@@ -133,7 +176,7 @@ impl OperatorStore for PgOperator<'_> {
         before: Option<&str>,
         limit: i64,
     ) -> StoreResult<Vec<Period>> {
-        let tx = begin(self.0, user).await?;
+        let tx = self.begin(user).await?;
         let tenant = tenant.to_string();
         require_tenant(&tx, &tenant).await?;
         if !(1..=51).contains(&limit) {
@@ -163,7 +206,7 @@ impl OperatorStore for PgOperator<'_> {
     }
 
     async fn activate(&mut self, command: ActivatePeriod) -> StoreResult<Period> {
-        let tx = begin(self.0, command.user).await?;
+        let tx = self.begin(command.user).await?;
         let tenant = command.tenant.to_string();
         let operator = command.user.to_string();
         let key = command.key.to_string();

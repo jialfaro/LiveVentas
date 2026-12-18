@@ -1,3 +1,5 @@
+#[path = "support/operator_mfa.rs"]
+mod operator_mfa;
 mod support;
 
 use liveventas_contracts::operator::{
@@ -43,7 +45,15 @@ fn operator_checks_roles_audits_activation_and_revokes_https_access() {
     let mut operator = Browser::default();
     support::signup(&mut owner);
     let (_, _, seller_id) = support::signup(&mut seller);
-    let (_, _, operator_id) = support::signup(&mut operator);
+    let (operator_email, operator_password, operator_id) = support::signup(&mut operator);
+    let factor = operator_mfa::Totp::enroll(&operator);
+    let password = json!({"email":operator_email,"password":operator_password});
+    assert_eq!(
+        operator
+            .call("POST", "/v1/auth/login", Some(password))
+            .status,
+        200
+    );
     let shop = send(
         &owner,
         "POST",
@@ -71,7 +81,63 @@ fn operator_checks_roles_audits_activation_and_revokes_https_access() {
         "FORBIDDEN",
     );
     error(send(&operator, "GET", &path, key, None), 403, "FORBIDDEN");
-    support::fixture_operator(operator_id, "ACTIVE");
+    support::fixture_operator(operator_id, Some(factor.id));
+    let pre_mfa = operator.call("GET", "/v1/operator/session", None);
+    assert_eq!(pre_mfa.status, 200);
+    assert_eq!(pre_mfa.body["mfa_verified"], false);
+    error(send(&operator, "GET", list, key, None), 403, "MFA_REQUIRED");
+    error(
+        send(&operator, "POST", &path, key, Some(&pro)),
+        403,
+        "MFA_REQUIRED",
+    );
+    let valid = factor.code();
+    let wrong = if valid == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    error(
+        operator.call("POST", "/v1/operator/mfa", Some(json!({"code":wrong}))),
+        422,
+        "VALIDATION_FAILED",
+    );
+    error(
+        operator.custom(
+            "POST",
+            "/v1/operator/mfa",
+            Some(json!({"code":valid})),
+            false,
+            Some(ORIGIN),
+        ),
+        403,
+        "CSRF_REJECTED",
+    );
+    let verified = operator.call(
+        "POST",
+        "/v1/operator/mfa",
+        Some(json!({"code":factor.code()})),
+    );
+    assert_eq!(verified.status, 200, "{}", verified.body["code"]);
+    assert!(verified
+        .headers
+        .to_ascii_lowercase()
+        .lines()
+        .any(|line| line.starts_with("set-cookie: __host-lv_operator=")
+            && ["httponly", "secure", "samesite=strict", "max-age=900"]
+                .iter()
+                .all(|flag| line.contains(flag))));
+    assert_eq!(
+        operator.call("GET", "/v1/operator/session", None).body["mfa_verified"],
+        true
+    );
+    let mut missing_proof = operator.clone();
+    missing_proof.cookies.remove("__Host-lv_operator");
+    error(
+        send(&missing_proof, "GET", list, key, None),
+        403,
+        "MFA_REQUIRED",
+    );
     error(operator.call("GET", &commerce, None), 404, "NOT_FOUND");
     error(
         operator.call(
@@ -199,7 +265,7 @@ fn operator_checks_roles_audits_activation_and_revokes_https_access() {
     }
     assert!(found);
 
-    support::fixture_operator(operator_id, "INACTIVE");
+    support::fixture_operator(operator_id, None);
     error(send(&operator, "GET", list, key, None), 403, "FORBIDDEN");
     error(send(&operator, "GET", &path, key, None), 403, "FORBIDDEN");
     error(
@@ -207,4 +273,9 @@ fn operator_checks_roles_audits_activation_and_revokes_https_access() {
         403,
         "FORBIDDEN",
     );
+    support::fixture_operator(operator_id, Some(factor.id));
+    error(send(&operator, "GET", list, key, None), 403, "MFA_REQUIRED");
+    assert_eq!(operator.call("POST", "/v1/auth/logout", None).status, 200);
+    assert!(!operator.cookies.contains_key("__Host-lv_operator"));
+    support::fixture_operator(operator_id, None);
 }

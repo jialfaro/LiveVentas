@@ -9,6 +9,8 @@ fn allowed_methods(path: &str) -> Option<&'static str> {
         | "/v1/auth/logout" => "POST",
         "/v1/tenants" => "GET, POST",
         "/v1/operator/tenants" => "GET",
+        "/v1/operator/session" => "GET",
+        "/v1/operator/mfa" => "POST",
         _ => {
             let parts: Vec<_> = path.split('/').collect();
             match parts.as_slice() {

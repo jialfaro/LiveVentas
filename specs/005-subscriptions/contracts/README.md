@@ -17,10 +17,16 @@
   mes calendario contado desde el instante de alta en Lima y devuelve el
   período con su operador y UUID de solicitud. Repetir clave y plan devuelve
   el período original. Reutilizar la clave para otro plan devuelve 409.
-- Los tres endpoints requieren una membresía activa de operador. Las
+- `GET /v1/operator/session` informa si el operador activo tiene una
+  verificación vigente. `POST /v1/operator/mfa` recibe un código TOTP de
+  seis dígitos y exige sesión y CSRF. El Worker desafía el factor aprobado
+  en Supabase Auth y renueva las cookies HttpOnly al verificarlo.
+- Los tres endpoints de datos requieren una membresía activa de operador,
+  una sesión AAL2 y la cookie de verificación vigente. Devuelven
+  `403 MFA_REQUIRED` si el operador debe verificar el código. Las
   respuestas incluyen metadatos de tienda y suscripción. Los períodos
   preexistentes pueden tener operador y UUID de solicitud nulos.
-  La compilación de producción responde 503 en estas rutas hasta incorporar
-  y verificar MFA en T012-B.
+  En un entorno remoto, el Worker necesita `OPERATOR_HYPERDRIVE` con
+  el rol `liveventas_operator` y caché desactivada.
 
 [OpenAPI principal](../../../contracts/openapi.json).

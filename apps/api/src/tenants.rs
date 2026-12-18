@@ -100,8 +100,13 @@ pub(crate) async fn authorize(req: &Request, env: &Env) -> AppResult<Uuid> {
     if req.method() != Method::Get {
         auth.csrf(req)?;
     }
+    limit_user(env, "TENANCY_LIMITER", user).await?;
+    Ok(user)
+}
+
+pub(crate) async fn limit_user(env: &Env, binding: &str, user: Uuid) -> AppResult<()> {
     if !env
-        .rate_limiter("TENANCY_LIMITER")?
+        .rate_limiter(binding)?
         .limit(user.to_string())
         .await?
         .success
@@ -112,7 +117,7 @@ pub(crate) async fn authorize(req: &Request, env: &Env) -> AppResult<Uuid> {
             message: "Espera un momento antes de volver a intentar",
         });
     }
-    Ok(user)
+    Ok(())
 }
 
 pub(crate) async fn connect(

@@ -34,6 +34,7 @@
     "refresh_token_reuse_interval": 10,
     "enable_signup": true,
     "enable_anonymous_sign_ins": false,
+    "mfa": { "totp": { "enroll_enabled": true, "verify_enabled": true } },
     "minimum_password_length": 12,
     "email": {
       "enabled": true,

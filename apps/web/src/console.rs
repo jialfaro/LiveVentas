@@ -1,7 +1,7 @@
 //! UI CSR Rust. Solo DTO públicos y CSRF en memoria; nunca lee JWT o cookies.
 use leptos::{prelude::*, wasm_bindgen::JsCast};
 use leptos_router::hooks::{use_location, use_navigate};
-use liveventas_contracts::{QuotaUsageResponse, SubscriptionUsageResponse, TenantList};
+use liveventas_contracts::{ErrorCode, QuotaUsageResponse, SubscriptionUsageResponse, TenantList};
 use serde_json::{json, Value};
 use wasm_bindgen_futures::JsFuture;
 
@@ -11,12 +11,14 @@ pub(crate) struct Client {
 }
 pub(crate) struct ClientError {
     pub status: Option<u16>,
+    pub code: Option<ErrorCode>,
     pub message: String,
 }
 impl From<&str> for ClientError {
     fn from(message: &str) -> Self {
         Self {
             status: None,
+            code: None,
             message: message.into(),
         }
     }
@@ -58,6 +60,7 @@ impl Client {
         if !response.ok() {
             return Err(ClientError {
                 status: Some(response.status()),
+                code: serde_json::from_value(result["code"].clone()).ok(),
                 message: result["message"]
                     .as_str()
                     .unwrap_or("No se pudo completar la operación")
@@ -114,12 +117,22 @@ impl Client {
         Ok(response)
     }
     pub(crate) async fn session(self) -> Result<Value, String> {
-        match self.call("GET", "/v1/auth/session", None, None).await {
+        self.session_response().await.map_err(|error| error.message)
+    }
+
+    pub(crate) async fn session_response(self) -> Result<Value, ClientError> {
+        match self
+            .call_response("GET", "/v1/auth/session", None, None)
+            .await
+        {
             Ok(session) => Ok(session),
-            Err(_) => {
-                self.call("POST", "/v1/auth/refresh", None, None).await?;
-                self.call("GET", "/v1/auth/session", None, None).await
+            Err(error) if error.status == Some(401) => {
+                self.call_response("POST", "/v1/auth/refresh", None, None)
+                    .await?;
+                self.call_response("GET", "/v1/auth/session", None, None)
+                    .await
             }
+            Err(error) => Err(error),
         }
     }
 }

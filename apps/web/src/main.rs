@@ -12,6 +12,7 @@ fn main() {
                 <Routes fallback=|| view! { <main><h1>"Página no encontrada"</h1><a href="/">"Volver al inicio"</a></main> }>
                     <Route path=path!("/") view=Foundation />
                     <Route path=path!("/fundamentos") view=Foundation />
+                    <Route path=path!("/admin") view=liveventas_web::admin::Admin />
                     <Route path=path!("/login") view=liveventas_web::console::Console />
                     <Route path=path!("/registro") view=liveventas_web::console::Console />
                     <Route path=path!("/onboarding") view=liveventas_web::console::Console />

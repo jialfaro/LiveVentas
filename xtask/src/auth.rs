@@ -164,7 +164,22 @@ pub fn test(root: &Path) -> Result<(), String> {
     }
     {
         let _worker = start_worker("operator")?;
-        test_https(root, jwt_secret, &["operator"])?;
+        let _driver = start_driver(root)?;
+        let key = config["PUBLISHABLE_KEY"]
+            .as_str()
+            .ok_or("Clave publicable local de pruebas ausente")?;
+        let url = config["API_URL"]
+            .as_str()
+            .ok_or("URL Auth local de pruebas ausente")?;
+        test_https_with_env(
+            root,
+            jwt_secret,
+            &["operator", "operator_e2e"],
+            &[
+                ("LIVEVENTAS_TEST_AUTH_KEY", key),
+                ("LIVEVENTAS_TEST_AUTH_URL", url),
+            ],
+        )?;
     }
     // Wrangler conserva los contadores en disco entre arranques. Cada grupo
     // usa un directorio propio y aplica el mismo límite a la IP loopback.
@@ -188,6 +203,15 @@ pub fn test(root: &Path) -> Result<(), String> {
 }
 
 fn test_https(root: &Path, jwt_secret: &str, tests: &[&str]) -> Result<(), String> {
+    test_https_with_env(root, jwt_secret, tests, &[])
+}
+
+fn test_https_with_env(
+    root: &Path,
+    jwt_secret: &str,
+    tests: &[&str],
+    vars: &[(&str, &str)],
+) -> Result<(), String> {
     let mut args = vec!["test", "--locked", "-p", "liveventas-foundation-tests"];
     args.extend(tests.iter().flat_map(|&test| ["--test", test]));
     args.extend(["--", "--nocapture"]);
@@ -195,6 +219,7 @@ fn test_https(root: &Path, jwt_secret: &str, tests: &[&str]) -> Result<(), Strin
     let result = std::process::Command::new("cargo")
         .args(args)
         .env("LIVEVENTAS_TEST_JWT_SECRET", jwt_secret)
+        .envs(vars.iter().copied())
         .current_dir(root)
         .status()
         .map_err(|_| "Ejecutar suite HTTPS local")?;

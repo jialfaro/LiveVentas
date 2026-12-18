@@ -23,6 +23,7 @@ pub enum ErrorCode {
     Unauthenticated,
     Forbidden,
     CsrfRejected,
+    MfaRequired,
     Conflict,
     CapacityExceeded,
     RateLimited,
