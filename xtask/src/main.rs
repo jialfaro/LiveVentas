@@ -104,7 +104,8 @@ fn execute() -> Result<(), String> {
         Some("test-http") => foundation::test_http(&root),
         Some("prepare-auth") => auth::prepare(&root),
         Some("build-auth") => auth::build(&root),
-        Some("test-auth") => auth::test(&root),
+        Some("test-auth") => auth::test(&root, env::args().nth(2).as_deref() == Some("--demo")),
+        Some("demo-local") => clean::demo(&root),
         Some("verify-clean-foundation") => clean::verify(&root),
         Some("prepare-postgres") => postgres::prepare(&root),
         Some("test-postgres-probe") => postgres::test(&root),
@@ -136,7 +137,7 @@ fn execute() -> Result<(), String> {
             build_worker(&root)
         }
         _ => Err(
-            "Uso: cargo xtask doctor|check-spikes|build-worker|build-spikes|smoke-http|start-local-stack|check-local-stack|check-repository|build-api|build-foundation|test-http|prepare-postgres|build-postgres-probe|test-postgres-probe|migrate-foundation|test-rls-worker|test-data-api|test-db-constraints|prepare-auth|build-auth|test-auth|verify-clean-foundation".to_owned(),
+            "Uso: cargo xtask doctor|check-spikes|build-worker|build-spikes|smoke-http|start-local-stack|check-local-stack|check-repository|build-api|build-foundation|test-http|prepare-postgres|build-postgres-probe|test-postgres-probe|migrate-foundation|test-rls-worker|test-data-api|test-db-constraints|prepare-auth|build-auth|test-auth|verify-clean-foundation|demo-local".to_owned(),
         ),
     }
 }

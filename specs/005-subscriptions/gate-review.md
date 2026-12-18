@@ -61,3 +61,11 @@ conocidos, `chrono` y `paste`. [RUSTSEC-2026-0543](https://rustsec.org/advisorie
 Si el alcance aprobado se pausa, detener el acceso al entorno piloto,
 revocar el acceso de las cuentas afectadas, preservar la evidencia y
 aplicar el procedimiento de respaldo o reversión aprobado antes de reabrirlo.
+
+## Seguimiento de la demo
+
+T014 repitió en un stack sintético el recorrido completo con una tienda,
+desde la activación en `/admin` hasta el cierre de la transmisión y la
+exportación. La validación en Chrome confirma la decisión técnica de
+mantener el alcance local. Quedan pendientes los comentarios del
+propietario o equipo piloto. [Recorrido y resultados](demo-local.md).

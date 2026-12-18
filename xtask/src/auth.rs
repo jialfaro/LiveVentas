@@ -112,7 +112,17 @@ pub fn build(root: &Path) -> Result<(), String> {
     )
 }
 
-pub fn test(root: &Path) -> Result<(), String> {
+pub fn test(root: &Path, demo: bool) -> Result<(), String> {
+    let isolated = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER").is_ok_and(|value| {
+        value
+            .strip_prefix("supabase_db_liveventas-clean-")
+            .is_some_and(|suffix| {
+                suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+    });
+    if demo && !isolated {
+        return Err("Ejecutar la demo con cargo xtask demo-local".into());
+    }
     prepare(root)?;
     build(root)?;
     let cert = root.join(".tools/postgres-tls/server.crt");
@@ -153,17 +163,8 @@ pub fn test(root: &Path) -> Result<(), String> {
     let jwt_secret = config["JWT_SECRET"]
         .as_str()
         .ok_or("Secreto JWT local de pruebas ausente")?;
-    {
-        let _worker = start_worker("foundation")?;
-        let _driver = start_driver(root)?;
-        test_https(
-            root,
-            jwt_secret,
-            &["auth", "tenancy", "catalog", "catalog_e2e", "e2e", "live"],
-        )?;
-    }
-    {
-        let _worker = start_worker("operator")?;
+    let operator_suite = |suite: &str, tests: &[&str]| {
+        let _worker = start_worker(suite)?;
         let _driver = start_driver(root)?;
         let key = config["PUBLISHABLE_KEY"]
             .as_str()
@@ -174,13 +175,26 @@ pub fn test(root: &Path) -> Result<(), String> {
         test_https_with_env(
             root,
             jwt_secret,
-            &["operator", "operator_e2e"],
+            tests,
             &[
                 ("LIVEVENTAS_TEST_AUTH_KEY", key),
                 ("LIVEVENTAS_TEST_AUTH_URL", url),
             ],
+        )
+    };
+    if demo {
+        return operator_suite("demo", &["demo_e2e"]);
+    }
+    {
+        let _worker = start_worker("foundation")?;
+        let _driver = start_driver(root)?;
+        test_https(
+            root,
+            jwt_secret,
+            &["auth", "tenancy", "catalog", "catalog_e2e", "e2e", "live"],
         )?;
     }
+    operator_suite("operator", &["operator", "operator_e2e"])?;
     // Wrangler conserva los contadores en disco entre arranques. Cada grupo
     // usa un directorio propio y aplica el mismo límite a la IP loopback.
     {
@@ -200,13 +214,7 @@ pub fn test(root: &Path) -> Result<(), String> {
             root,
         )?;
     }
-    if std::env::var("LIVEVENTAS_TEST_DB_CONTAINER").is_ok_and(|value| {
-        value
-            .strip_prefix("supabase_db_liveventas-clean-")
-            .is_some_and(|suffix| {
-                suffix.len() == 8 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-            })
-    }) {
+    if isolated {
         let _worker = start_worker("pilot")?;
         test_https(root, jwt_secret, &["pilot"])?;
     }

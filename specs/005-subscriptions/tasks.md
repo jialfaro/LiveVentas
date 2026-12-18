@@ -21,3 +21,8 @@ de 004. Se marcan tras ejecutar su evidencia.
 - [ ] T013-B Revisar privacidad y avisos, documentar gate y resolver la aprobación específica antes de publicar o desplegar.
   - [x] Revisar datos y avisos, comprobar los textos de la interfaz y registrar la decisión para la demo local. [Privacidad](privacy-pilot.md) · [Gate](gate-review.md).
   - [ ] Cerrar las condiciones externas y registrar la autorización específica del propietario antes de publicar o desplegar.
+
+## T014 — Demo local
+
+- [x] Reproducir con una tienda sintética la activación, venta, reserva, cierre y exportación. Registrar la decisión técnica y la evidencia. [Demo local](demo-local.md).
+- [ ] Registrar comentarios del propietario o del equipo piloto tras recorrer la demo.

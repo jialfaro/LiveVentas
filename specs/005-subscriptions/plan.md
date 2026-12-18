@@ -95,3 +95,5 @@ El piloto externo exige MFA y aprobación de alojamiento y despliegue.
    historial y activación manual auditada por un abono externo verificado.
 4. **T013.** Validar restauración, carga, privacidad y condiciones del piloto.
    Registrar el gate funcional y el estado de CI.
+5. **T014.** Repetir la demo local con una tienda sintética y registrar los
+   comentarios del propietario o equipo piloto. [Recorrido](demo-local.md).

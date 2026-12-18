@@ -204,3 +204,9 @@ La [revisión de privacidad y avisos](privacy-pilot.md) explica el tratamiento
 de datos y contiene los borradores para cuenta y compradores. El
 [gate 005](gate-review.md) registra el resultado de la demo sintética local y
 las condiciones pendientes para un piloto externo.
+
+## Demo completa de T014
+
+`cargo xtask demo-local` ejecuta el recorrido de una tienda en Chrome con
+cuentas sintéticas. La [guía de la demo](demo-local.md) detalla los pasos,
+el resultado y los archivos que genera.

@@ -65,6 +65,13 @@ impl Stack {
         }
         Ok(())
     }
+    fn auth(&self, root: &Path, args: &[&str]) -> Result<(), String> {
+        let result = self.cargo(root, args);
+        // Recuperar la configuración habitual también al fallar la prueba.
+        let restore = super::auth::prepare(root);
+        result?;
+        restore
+    }
     fn stop(&self) -> Result<(), String> {
         execute(
             self.cli.to_str().ok_or("Ruta CLI")?,
@@ -86,7 +93,7 @@ impl Drop for Stack {
     }
 }
 
-pub fn verify(root: &Path) -> Result<(), String> {
+fn start(root: &Path) -> Result<Stack, String> {
     for port in [API_PORT, 54332, 54334] {
         drop(
             std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
@@ -241,6 +248,19 @@ pub fn verify(root: &Path) -> Result<(), String> {
         let password = super::postgres::app_password(root, file)?;
         stack.sql(&format!("ALTER ROLE {role} LOGIN PASSWORD '{password}';\n"))?;
     }
+    Ok(stack)
+}
+
+pub fn demo(root: &Path) -> Result<(), String> {
+    let stack = start(root)?;
+    stack.auth(root, &["xtask", "test-auth", "--demo"])?;
+    stack.stop()?;
+    println!("Demo local verificada. Capturas y CSV sintético en test-results/demo-local.");
+    Ok(())
+}
+
+pub fn verify(root: &Path) -> Result<(), String> {
+    let stack = start(root)?;
     stack.cargo(
         root,
         &[
@@ -264,11 +284,7 @@ pub fn verify(root: &Path) -> Result<(), String> {
             "operator",
         ],
     )?;
-    let result = stack.cargo(root, &["xtask", "test-auth"]);
-    // Restaurar configuración dev del stack habitual incluso tras un fallo de E2E.
-    let restore = super::auth::prepare(root);
-    result?;
-    restore?;
+    stack.auth(root, &["xtask", "test-auth"])?;
     restore::verify(&stack)?;
     stack.stop()?;
     println!("Arranque DB/Auth vacío + migraciones + RLS + HTTPS/Auth/E2E + carga y restauración: OK. Stack nuevo detenido y volúmenes conservados.");
