@@ -1,0 +1,24 @@
+# Contrato propuesto de 004
+
+[OpenAPI de reservas](openapi.json) describe los cambios previstos. El
+[contrato activo](../../../contracts/openapi.json) refleja el Worker actual.
+
+- POST orders con `kind=RESERVATION` crea la reserva con precio del servidor,
+  estado HELD y fecha UTC. Sin `kind` sigue funcionando como venta inmediata.
+- GET orders y GET orders/{id} con `kind=RESERVATION` muestran reservas.
+  `status` filtra la lista de reservas y reutiliza la paginación de 003.
+  En el modo por defecto se consultan pedidos confirmados.
+- POST payments registra un abono manual. La resolución de una reserva en
+  revisión por OWNER envía `review_resolution: true`. GET payments conserva
+  su estructura de recibos de cobro.
+- POST refunds registra una devolución ya efectuada. GET refunds lista sus
+  asientos inmutables. Ambas rutas consultan reservas de la tienda. La
+  escritura requiere OWNER en revisión y queda limitada por el neto registrado.
+- POST confirm requiere saldo cero. POST cancel conserva la razón y cae en
+  revisión si OWNER inicia la cancelación con dinero aún registrado.
+- GET reservation-settings lee el TTL de tienda. PATCH lo actualiza con
+  OWNER; afecta las altas siguientes. Unidad de configuración en minutos.
+
+Mismo origen, sesión activa y respuestas privadas no almacenables. Las
+escrituras requieren CSRF e Idempotency-Key UUID. El saldo y el vencimiento
+se calculan en el servidor y el contrato no acepta precios del cliente.

@@ -66,3 +66,62 @@ fn check_references(value: &serde_json::Value, root: &serde_json::Value) {
         _ => {}
     }
 }
+
+#[test]
+fn reservation_draft_validates_and_preserves_existing_sale_payloads() {
+    let source = include_str!("../../../specs/004-reservations/contracts/openapi.json");
+    let api: openapiv3::OpenAPI = serde_json::from_str(source).unwrap();
+    let active: serde_json::Value =
+        serde_json::from_str(include_str!("../../../contracts/openapi.json")).unwrap();
+    let draft: serde_json::Value = serde_json::from_str(source).unwrap();
+    let schemas = &draft["components"]["schemas"];
+    check_references(&draft, &draft);
+    assert_eq!(api.openapi, "3.0.3");
+    assert_eq!(api.paths.paths.len(), 7);
+    let mut operations = std::collections::BTreeSet::new();
+    for (_, item) in &api.paths.paths {
+        for (_, operation) in item.as_item().unwrap().iter() {
+            assert!(operations.insert(operation.operation_id.as_deref().unwrap()));
+        }
+    }
+    assert_eq!(operations.len(), 11);
+
+    let sale_schemas = &active["components"]["schemas"];
+    let mut sale_intent = schemas["SaleIntentRequest"].clone();
+    assert_eq!(
+        sale_intent["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove("kind")
+            .unwrap()["enum"],
+        serde_json::json!(["SALE"])
+    );
+    assert_eq!(sale_intent, sale_schemas["ConfirmSaleRequest"]);
+    for name in ["SaleResponse", "OrderList", "PaymentReceiptResponse"] {
+        assert_eq!(schemas[name], sale_schemas[name]);
+    }
+    let reservation = &schemas["CreateReservationRequest"];
+    assert_eq!(reservation["additionalProperties"], false);
+    assert_eq!(
+        reservation["required"],
+        serde_json::json!(["customer_id", "items", "kind"])
+    );
+    assert_eq!(
+        reservation["properties"]["kind"]["enum"],
+        serde_json::json!(["RESERVATION"])
+    );
+    let mut payment = schemas["ReservationPaymentRequest"].clone();
+    assert_eq!(
+        payment["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove("review_resolution")
+            .unwrap()["default"],
+        false
+    );
+    assert_eq!(payment, sale_schemas["RecordPaymentRequest"]);
+    assert_eq!(
+        schemas["ReservationSettingsResponse"]["properties"]["reservation_ttl_minutes"]["default"],
+        1440
+    );
+}

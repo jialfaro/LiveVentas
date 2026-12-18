@@ -5,7 +5,9 @@ pub enum InventoryError {
     InvalidBalance,
     ZeroAdjustment,
     InsufficientStock,
+    InsufficientReserved,
     Overflow,
+    InvalidQuantity,
     InvalidReason,
 }
 
@@ -34,6 +36,40 @@ impl InventoryBalance {
 
     pub fn available(&self) -> i64 {
         self.on_hand - self.reserved
+    }
+
+    pub fn reserve(&self, quantity: i64) -> Result<Self, InventoryError> {
+        if quantity <= 0 {
+            return Err(InventoryError::InvalidQuantity);
+        }
+        if quantity > self.available() {
+            return Err(InventoryError::InsufficientStock);
+        }
+        Ok(Self {
+            reserved: self.reserved + quantity,
+            ..*self
+        })
+    }
+
+    pub fn release(&self, quantity: i64) -> Result<Self, InventoryError> {
+        if quantity <= 0 {
+            return Err(InventoryError::InvalidQuantity);
+        }
+        if quantity > self.reserved {
+            return Err(InventoryError::InsufficientReserved);
+        }
+        Ok(Self {
+            reserved: self.reserved - quantity,
+            ..*self
+        })
+    }
+
+    pub fn consume_reserved(&self, quantity: i64) -> Result<Self, InventoryError> {
+        let released = self.release(quantity)?;
+        Ok(Self {
+            on_hand: self.on_hand - quantity,
+            ..released
+        })
     }
 
     /// Calcula un balance nuevo; nunca modifica el original ni las reservas.

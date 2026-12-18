@@ -3,9 +3,11 @@
 pub enum SettlementError {
     InvalidBalance,
     InvalidPayment,
+    InvalidRefund,
     InvalidReference,
     InvalidMethod,
     ExceedsBalance,
+    ExceedsPaid,
     InvalidTransition,
     Unpaid,
 }
@@ -113,6 +115,19 @@ impl Settlement {
         Ok(Self {
             total: self.total,
             paid: self.paid + payment.amount(),
+        })
+    }
+
+    pub fn refund(self, amount: i64) -> Result<Self, SettlementError> {
+        if amount <= 0 {
+            return Err(SettlementError::InvalidRefund);
+        }
+        if amount > self.paid {
+            return Err(SettlementError::ExceedsPaid);
+        }
+        Ok(Self {
+            paid: self.paid - amount,
+            ..self
         })
     }
 }

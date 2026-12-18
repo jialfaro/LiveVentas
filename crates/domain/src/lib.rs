@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod customers;
 pub mod inventory;
 pub mod report_day;
+pub mod reservations;
 pub mod sales;
 pub mod settlement;
 

@@ -1,0 +1,1809 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "LiveVentas — Reservas con adelanto",
+    "version": "0.2.0",
+    "description": "Contrato propuesto de la fase 004. Las rutas se habilitan por incrementos."
+  },
+  "servers": [
+    {
+      "url": "/v1"
+    }
+  ],
+  "paths": {
+    "/tenants/{tenantId}/orders": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "listOrders",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pedidos confirmados o reservas, con la cuota mensual compartida.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrderList"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReservationList"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogLimit"
+          },
+          {
+            "$ref": "#/components/parameters/catalogCursor"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Con RESERVATION consulta reservas de cualquier estado. Si se omite se mantiene la consulta de 003 de pedidos confirmados.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "RESERVATION"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filtro de estado. Requiere kind=RESERVATION.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HELD",
+                "REVIEW_REQUIRED",
+                "CONFIRMED",
+                "EXPIRED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "confirmSale",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Venta CONFIRMED o reserva HELD, según la solicitud.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SaleResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReservationResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SaleIntentRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateReservationRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Confirmar una venta inmediata o retener stock en una reserva."
+      }
+    },
+    "/tenants/{tenantId}/orders/{orderId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "getOrder",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detalle del pedido confirmado o de la reserva solicitada con kind=RESERVATION.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SaleResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReservationResponse"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Con RESERVATION consulta reservas de cualquier estado. Si se omite se mantiene la consulta de 003 de pedidos confirmados.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "RESERVATION"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenantId}/orders/{orderId}/payments": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "listOrderPayments",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recibos manuales paginados de un pedido de la tienda.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogLimit"
+          },
+          {
+            "$ref": "#/components/parameters/catalogCursor"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "recordOrderPayment",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Registra un cobro manual dentro del saldo. Devuelve el saldo en el momento del registro.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentReceiptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationPaymentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Registrar un cobro manual de un pedido confirmado o una reserva que admita abonos."
+      }
+    },
+    "/tenants/{tenantId}/orders/{orderId}/refunds": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "listReservationRefunds",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Devoluciones registradas y cursor siguiente.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogLimit"
+          },
+          {
+            "$ref": "#/components/parameters/catalogCursor"
+          }
+        ],
+        "summary": "Listar devoluciones registradas para la reserva."
+      },
+      "post": {
+        "operationId": "recordReservationRefund",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Asiento de devolución y saldos resultantes.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundReceiptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPaymentRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Registrar como OWNER una devolución externa efectuada para una reserva en revisión."
+      }
+    },
+    "/tenants/{tenantId}/orders/{orderId}/confirm": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "post": {
+        "operationId": "confirmReservation",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El mismo pedido en estado CONFIRMED.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmReservationRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Confirmar la reserva pagada y consumir el stock retenido."
+      }
+    },
+    "/tenants/{tenantId}/orders/{orderId}/cancel": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        },
+        {
+          "$ref": "#/components/parameters/orderIdPath"
+        }
+      ],
+      "post": {
+        "operationId": "cancelReservation",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reserva en estado CANCELLED o REVIEW_REQUIRED.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelReservationRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Cancelar con neto cero o pasar a revisión OWNER con abono registrado."
+      }
+    },
+    "/tenants/{tenantId}/reservation-settings": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/tenantIdPath"
+        }
+      ],
+      "get": {
+        "operationId": "getReservationSettings",
+        "security": [
+          {
+            "browserSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuración vigente de reservas.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "summary": "Consultar el TTL vigente para reservas nuevas."
+      },
+      "patch": {
+        "operationId": "setReservationSettings",
+        "security": [
+          {
+            "browserSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuración guardada.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReservationSettingsRequest"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/catalogIdempotencyKey"
+          }
+        ],
+        "summary": "Actualizar como OWNER el TTL de futuras reservas."
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "browserSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-lv_access"
+      },
+      "refreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-lv_refresh"
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "description": "HMAC ligado a nonce HttpOnly y Origin exacto. Obtener mediante GET /auth/session."
+      }
+    },
+    "parameters": {
+      "tenantIdPath": {
+        "name": "tenantId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "catalogLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
+      },
+      "catalogCursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{22}$"
+        }
+      },
+      "catalogIdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Mismo payload normalizado en tienda/actor/operación conserva resultado y estado HTTP. Un payload distinto devuelve 409."
+      },
+      "orderIdPath": {
+        "name": "orderId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "schema": {
+          "type": "string",
+          "enum": [
+            "no-store"
+          ]
+        }
+      },
+      "RequestId": {
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "schemas": {
+      "OrderList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor",
+          "quota"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderResponse"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]{22}$"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/OrderQuotaResponse"
+          }
+        }
+      },
+      "OrderResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "customer_id",
+          "live_session_id",
+          "channel",
+          "commercial_status",
+          "fulfillment_status",
+          "currency",
+          "total_minor",
+          "net_paid_minor",
+          "balance_minor",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "live_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "TIKTOK",
+              "INSTAGRAM",
+              "WHATSAPP"
+            ]
+          },
+          "commercial_status": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED"
+            ]
+          },
+          "fulfillment_status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "PEN"
+            ]
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "net_paid_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "balance_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrderQuotaResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "month_start",
+          "used",
+          "max_orders"
+        ],
+        "properties": {
+          "month_start": {
+            "type": "string",
+            "format": "date",
+            "description": "Primer día del mes calendario de America/Lima."
+          },
+          "used": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_orders": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ReservationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor",
+          "quota"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservationOrder"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]{22}$"
+          },
+          "quota": {
+            "$ref": "#/components/schemas/OrderQuotaResponse"
+          }
+        }
+      },
+      "ReservationOrder": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "customer_id",
+          "live_session_id",
+          "channel",
+          "commercial_status",
+          "fulfillment_status",
+          "currency",
+          "total_minor",
+          "net_paid_minor",
+          "balance_minor",
+          "created_by",
+          "created_at",
+          "kind",
+          "expires_at",
+          "confirmed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "live_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "TIKTOK",
+              "INSTAGRAM",
+              "WHATSAPP"
+            ]
+          },
+          "commercial_status": {
+            "type": "string",
+            "enum": [
+              "HELD",
+              "REVIEW_REQUIRED",
+              "CONFIRMED",
+              "EXPIRED",
+              "CANCELLED"
+            ]
+          },
+          "fulfillment_status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "PREPARING",
+              "SHIPPED",
+              "DELIVERED"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "PEN"
+            ]
+          },
+          "total_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "net_paid_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "balance_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "RESERVATION"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Fecha UTC calculada al crear y conservada en todos los estados."
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "request_id"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "NOT_FOUND",
+              "METHOD_NOT_ALLOWED",
+              "INVALID_REQUEST",
+              "VALIDATION_FAILED",
+              "UNAUTHENTICATED",
+              "FORBIDDEN",
+              "CSRF_REJECTED",
+              "CONFLICT",
+              "CAPACITY_EXCEEDED",
+              "RATE_LIMITED",
+              "UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SaleResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order",
+          "items"
+        ],
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderResponse"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleLineResponse"
+            }
+          }
+        }
+      },
+      "SaleLineResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "variant_id",
+          "qty",
+          "unit_price_minor",
+          "sku_snapshot",
+          "name_snapshot"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "unit_price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sku_snapshot": {
+            "type": "string"
+          },
+          "name_snapshot": {
+            "type": "string"
+          }
+        }
+      },
+      "ReservationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order",
+          "items"
+        ],
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/ReservationOrder"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleLineResponse"
+            }
+          }
+        }
+      },
+      "SaleIntentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "customer_id",
+          "items"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "live_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/SaleLineRequest"
+            },
+            "description": "Una línea por UUID de variante."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SALE"
+            ]
+          }
+        }
+      },
+      "SaleLineRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "variant_id",
+          "qty"
+        ],
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "CreateReservationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "customer_id",
+          "items",
+          "kind"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "live_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/SaleLineRequest"
+            },
+            "description": "Una línea por UUID de variante."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "RESERVATION"
+            ]
+          }
+        }
+      },
+      "PaymentList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentReceiptResponse"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]{22}$"
+          }
+        }
+      },
+      "PaymentReceiptResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "order_id",
+          "recording",
+          "method",
+          "amount_minor",
+          "reference",
+          "paid_after_minor",
+          "balance_after_minor",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recording": {
+            "type": "string",
+            "enum": [
+              "MANUAL"
+            ],
+            "description": "Registro interno de un cobro informado por el operador."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "YAPE",
+              "PLIN",
+              "TRANSFERENCIA",
+              "EFECTIVO"
+            ]
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "nullable": true
+          },
+          "paid_after_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "balance_after_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReservationPaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "amount_minor"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "YAPE",
+              "PLIN",
+              "TRANSFERENCIA",
+              "EFECTIVO"
+            ]
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "nullable": true
+          },
+          "review_resolution": {
+            "type": "boolean",
+            "default": false,
+            "description": "Acción explícita del OWNER. Solo se admite en una reserva en revisión."
+          }
+        }
+      },
+      "RefundList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundReceiptResponse"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^[A-Za-z0-9_-]{22}$"
+          }
+        }
+      },
+      "RefundReceiptResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "order_id",
+          "recording",
+          "method",
+          "amount_minor",
+          "reference",
+          "paid_after_minor",
+          "balance_after_minor",
+          "created_by",
+          "created_at",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recording": {
+            "type": "string",
+            "enum": [
+              "MANUAL"
+            ],
+            "description": "Asiento interno de una devolución externa efectuada."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "YAPE",
+              "PLIN",
+              "TRANSFERENCIA",
+              "EFECTIVO"
+            ]
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "nullable": true
+          },
+          "paid_after_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "balance_after_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "REFUND"
+            ]
+          }
+        }
+      },
+      "RecordPaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "amount_minor"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "YAPE",
+              "PLIN",
+              "TRANSFERENCIA",
+              "EFECTIVO"
+            ]
+          },
+          "amount_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "nullable": true
+          }
+        }
+      },
+      "ConfirmReservationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "CancelReservationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "ReservationSettingsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenant_id",
+          "reservation_ttl_minutes"
+        ],
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservation_ttl_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "default": 1440
+          }
+        }
+      },
+      "SetReservationSettingsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservation_ttl_minutes"
+        ],
+        "properties": {
+          "reservation_ttl_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "Formato inválido, campo desconocido o clave/cursor inválido.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "Sesión inválida, expirada o no renovable.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "Recurso no visible o ruta API inexistente.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error405": {
+        "description": "Método no permitido; header Allow indica métodos válidos.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "Límite de solicitudes; volver a intentar después.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "Auth/DB/configuración temporalmente no disponibles; error sanitizado.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "CSRF/origen rechazado o rol insuficiente.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "Clave reutilizada con otro payload, duplicado, límite de plan o conflicto con el estado del inventario.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "Validación de dominio o usuario no disponible.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      }
+    }
+  }
+}
