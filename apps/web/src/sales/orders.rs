@@ -126,7 +126,7 @@ fn stage_name(stage: &str) -> &str {
     }
 }
 
-fn method_name(method: &str) -> &str {
+pub(super) fn method_name(method: &str) -> &str {
     match method {
         "YAPE" => "Yape",
         "PLIN" => "Plin",

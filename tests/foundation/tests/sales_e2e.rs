@@ -240,3 +240,127 @@ fn owner_and_seller_complete_a_live_sale_on_desktop_and_mobile() {
     assert_eq!(manual["total_minor"], 4990);
     desktop.assert_no_runtime_errors();
 }
+
+#[test]
+fn owner_manages_reservations_from_the_sales_workspace() {
+    let mut owner = Browser::default();
+    let (email, password, _) = support::signup(&mut owner);
+    let shop = create(&owner, "/v1/tenants", json!({"name":"Reservas E2E"}));
+    let tenant = shop["id"].as_str().unwrap();
+    let api = format!("/v1/tenants/{tenant}");
+    let variant = create(
+        &owner,
+        &format!("{api}/products"),
+        json!({"name":"Polo de reserva","variant":{"sku":"RES-E2E","size":"M","color":"Azul","price_minor":4000}}),
+    );
+    let id = variant["id"].as_str().unwrap();
+    create(
+        &owner,
+        &format!("{api}/variants/{id}/adjustments"),
+        json!({"delta_on_hand":5,"reason":"Conteo de prueba"}),
+    );
+    create(
+        &owner,
+        &format!("{api}/customers"),
+        json!({"handle":"reservas-e2e","channel":"MANUAL"}),
+    );
+
+    let browser = Driver::new(false);
+    browser.call(
+        "POST",
+        "/window/rect",
+        Some(json!({"width":1280,"height":900})),
+    );
+    browser.login(&email, &password);
+    browser.navigate(&format!("/tiendas/{tenant}/ventas"));
+    browser.wait("#checkout-title");
+    tab(&browser, "reservas-panel");
+    browser.wait("#empty-reservations");
+    browser.click(".reservation-settings summary");
+    wait_text(&browser, "#reservation-ttl-current", "1440");
+    browser.fill("#reservation-ttl", "90");
+    browser.click("#save-reservation-ttl");
+    wait_text(&browser, "#reservation-ttl-current", "90 minutos");
+
+    let reserve = |quantity: &str| {
+        tab(&browser, "venta-panel");
+        browser.fill("#sale-customer-query", "reservas-e2e");
+        browser.click("#sale-search-customers");
+        browser.click(".pick-buyer");
+        browser.fill("#sale-variant-query", "RES-E2E");
+        browser.click("#sale-search-variants");
+        browser.click(".pick-variant");
+        browser.fill(".sale-qty", quantity);
+        browser.click("#create-reservation");
+        wait_text(&browser, "#reservation-created", "Vence el");
+        browser.click("#open-created-reservation");
+        wait_text(&browser, "#reservation-status", "Activa");
+    };
+
+    reserve("2");
+    assert_eq!(browser.text("#reservation-balance"), "S/ 80.00");
+    let retained = owner.call("GET", &format!("{api}/variants?q=RES-E2E"), None);
+    assert_eq!(retained.body["items"][0]["on_hand"], 5);
+    assert_eq!(retained.body["items"][0]["reserved"], 2);
+    let heading = browser.wait("#reservation-detail-title");
+    assert_eq!(
+        browser.call("GET", "/element/active", None)["element-6066-11e4-a52e-4f735466cecf"],
+        heading
+    );
+    browser.fill("#deposit-amount", "20,00");
+    browser.click("#save-deposit");
+    wait_text(&browser, "#reservation-balance", "S/ 60.00");
+    assert!(browser
+        .text("#reservation-receipts")
+        .contains("Sin validez bancaria"));
+    browser.fill("#deposit-amount", "60");
+    browser.click("#save-deposit");
+    wait_text(&browser, "#reservation-balance", "S/ 0.00");
+    browser.click("#confirm-reservation");
+    wait_text(&browser, "#reservation-status", "Confirmada");
+    browser.click("#reservation-open-order");
+    wait_text(&browser, "#order-balance", "S/ 0.00");
+
+    reserve("1");
+    browser.fill("#deposit-amount", "10");
+    browser.click("#save-deposit");
+    wait_text(&browser, "#reservation-paid", "S/ 10.00");
+    browser.fill("#reservation-cancel-reason", "Cancelación sintética");
+    let cancel = browser.elements("#cancel-reservation").remove(0);
+    assert_eq!(
+        browser.call("GET", &format!("/element/{cancel}/enabled"), None),
+        false
+    );
+    browser.click("#accept-cancel-reservation");
+    browser.click("#cancel-reservation");
+    wait_text(&browser, "#reservation-status", "En revisión");
+    assert!(browser
+        .text("#reservation-review")
+        .contains("conserva el stock"));
+    browser.fill("#refund-amount", "10");
+    let refund = browser.elements("#save-refund").remove(0);
+    assert_eq!(
+        browser.call("GET", &format!("/element/{refund}/enabled"), None),
+        false
+    );
+    browser.click("#accept-external-refund");
+    browser.click("#save-refund");
+    wait_text(&browser, "#reservation-paid", "S/ 0.00");
+    assert!(browser
+        .text("#reservation-refunds")
+        .contains("devolución externa"));
+    browser.fill(
+        "#reservation-cancel-reason",
+        "Devolución sintética completada",
+    );
+    browser.click("#accept-cancel-reservation");
+    browser.click("#cancel-reservation");
+    wait_text(&browser, "#reservation-status", "Cancelada");
+    browser.click("#reservation-filter option[value='CONFIRMED']");
+    wait_text(&browser, "#reservation-results", "Confirmada");
+    assert!(!browser.text("#reservation-results").contains("Cancelada"));
+    let inventory = owner.call("GET", &format!("{api}/variants?q=RES-E2E"), None);
+    assert_eq!(inventory.body["items"][0]["on_hand"], 3);
+    assert_eq!(inventory.body["items"][0]["reserved"], 0);
+    browser.assert_no_runtime_errors();
+}

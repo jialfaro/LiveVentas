@@ -685,7 +685,12 @@ fn expired_reservations_and_external_refunds_are_scoped_over_https() {
         &format!("{orders}/{unpaid}/payments"),
         money.clone(),
     );
-    assert!(late.body["message"].as_str().unwrap().contains("venció"));
+    assert!(
+        late.status == 409 && late.body["message"].as_str().unwrap().contains("venció"),
+        "El abono tardío requiere el conflicto de vencimiento: HTTP {}, código {}",
+        late.status,
+        late.body["code"]
+    );
     error(late, 409, "CONFLICT");
     let review = owner.call(
         "GET",

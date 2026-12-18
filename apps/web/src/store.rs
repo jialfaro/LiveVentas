@@ -98,7 +98,7 @@ pub(crate) fn StoreWorkspace(page: StorePage) -> impl IntoView {
                         {match page {
                             StorePage::Catalog => view! { <CatalogPanel work owner=role=="OWNER" /> }.into_any(),
                             StorePage::Customers => view! { <CustomerPanel work /> }.into_any(),
-                            StorePage::Sales => sales_panel(work).into_any(),
+                            StorePage::Sales => sales_panel(work, role == "OWNER").into_any(),
                         }}
                     }
                 }

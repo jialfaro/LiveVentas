@@ -1,9 +1,23 @@
 use super::*;
 use liveventas_contracts::{
     catalog::{CustomerList, CustomerResponse, VariantList, VariantResponse},
+    reservations::{CreateOrderRequest, OrderIntentKind, ReservationResponse},
     sales::{ConfirmSaleRequest, SaleLineRequest, SaleResponse},
 };
 const MAX_LINES: usize = 20;
+
+#[derive(Clone)]
+enum CheckoutResult {
+    Sale {
+        id: Uuid,
+        total: i64,
+    },
+    Reservation {
+        id: Uuid,
+        total: i64,
+        expires_at: String,
+    },
+}
 
 struct Search<T> {
     query: RwSignal<String>,
@@ -119,22 +133,26 @@ pub(super) fn Checkout(
     page: RwSignal<View>,
     active_live: RwSignal<Option<LiveChoice>>,
     orders: OrdersState,
+    reservations: ReservationsState,
 ) -> impl IntoView {
     let customers: Search<CustomerResponse> = Search::new();
     let variants: Search<VariantResponse> = Search::new();
     let buyer = RwSignal::new(None::<(Uuid, String)>);
     let cart = RwSignal::new(Vec::<CartLine>::new());
-    let confirmed = RwSignal::new(None::<(Uuid, i64)>);
+    let completed = RwSignal::new(None::<CheckoutResult>);
     let intent = Intent::new();
     let closed_live =
         move || active_live.with(|choice| choice.as_ref().is_some_and(|choice| choice.closed));
 
     let confirm = move |event: web_sys::SubmitEvent| {
         event.prevent_default();
+        let reserve = event
+            .submitter()
+            .is_some_and(|button| button.id() == "create-reservation");
         let Some(customer_id) = buyer.with_untracked(|value| value.as_ref().map(|(id, _)| *id))
         else {
             work.message
-                .set("Selecciona un cliente para confirmar la venta.".into());
+                .set("Selecciona un cliente para continuar.".into());
             return;
         };
         let items = cart.with_untracked(|lines| {
@@ -156,29 +174,54 @@ pub(super) fn Checkout(
         let live_session_id =
             active_live.with_untracked(|live| live.as_ref().map(|choice| choice.id));
         work.run(async move {
-            let sale: SaleResponse = intent
-                .send(
-                    work,
-                    "/orders",
-                    ConfirmSaleRequest {
-                        customer_id,
-                        live_session_id,
-                        items,
-                    },
-                )
-                .await?;
-            confirmed.try_set(Some((sale.order.id, sale.order.total_minor)));
+            let result = if reserve {
+                let reservation: ReservationResponse = intent
+                    .send(
+                        work,
+                        "/orders",
+                        CreateOrderRequest {
+                            kind: OrderIntentKind::Reservation,
+                            customer_id,
+                            live_session_id,
+                            items,
+                        },
+                    )
+                    .await?;
+                work.message.try_set("Reserva creada.".into());
+                CheckoutResult::Reservation {
+                    id: reservation.order.order.id,
+                    total: reservation.order.order.total_minor,
+                    expires_at: reservation.order.expires_at,
+                }
+            } else {
+                let sale: SaleResponse = intent
+                    .send(
+                        work,
+                        "/orders",
+                        ConfirmSaleRequest {
+                            customer_id,
+                            live_session_id,
+                            items,
+                        },
+                    )
+                    .await?;
+                work.message.try_set("Venta confirmada.".into());
+                CheckoutResult::Sale {
+                    id: sale.order.id,
+                    total: sale.order.total_minor,
+                }
+            };
+            completed.try_set(Some(result));
             cart.try_set(Vec::new());
             buyer.try_set(None);
             variants.matches.try_set(None);
             customers.matches.try_set(None);
-            work.message.try_set("Venta confirmada.".into());
             Ok(())
         });
     };
 
     view! {
-        <h2 id="checkout-title">"Nueva venta"</h2>
+        <h2 id="checkout-title">"Nueva venta o reserva"</h2>
         <div class="sales-context">
             <p id="sale-origin">{move || active_live.with(|live| live.as_ref().map_or_else(
                 || "Venta manual".into(), |live| format!("Transmisión · {}", live.label)))}</p>
@@ -192,15 +235,28 @@ pub(super) fn Checkout(
                 </Show>
             </div>
         </div>
-        {move || confirmed.get().map(|(id, total)| view! {
-            <div id="sale-confirmed" class="sales-success">
-                <p>"Venta confirmada por "<strong>{price_text(total)}</strong></p>
-                <button id="open-confirmed-order" class="secondary" type="button"
-                    disabled=move || work.busy.get()
-                    on:click=move |_| { orders.select(id); page.set(View::Orders); }>
-                    "Ver pedido confirmado"
-                </button>
-            </div>
+        {move || completed.get().map(|result| match result {
+            CheckoutResult::Sale { id, total } => view! {
+                <div id="sale-confirmed" class="sales-success">
+                    <p>"Venta confirmada por "<strong>{price_text(total)}</strong></p>
+                    <button id="open-confirmed-order" class="secondary" type="button"
+                        disabled=move || work.busy.get()
+                        on:click=move |_| { orders.select(id); page.set(View::Orders); }>
+                        "Ver pedido confirmado"
+                    </button>
+                </div>
+            }.into_any(),
+            CheckoutResult::Reservation { id, total, expires_at } => view! {
+                <div id="reservation-created" class="sales-success">
+                    <p>"Reserva creada por "<strong>{price_text(total)}</strong></p>
+                    <p>"Vence el "{lima_time(&expires_at)}</p>
+                    <button id="open-created-reservation" class="secondary" type="button"
+                        disabled=move || work.busy.get()
+                        on:click=move |_| { reservations.open_created(id); page.set(View::Reservations); }>
+                        "Ver reserva y registrar abono"
+                    </button>
+                </div>
+            }.into_any(),
         })}
         <div class="sales-columns">
             <section class="commerce-form">
@@ -233,7 +289,7 @@ pub(super) fn Checkout(
                                 <p>{name}</p>
                                 <button type="button" class="pick-buyer secondary" aria-label=accessible
                                     disabled=move || work.busy.get()
-                                    on:click=move |_| { buyer.set(Some((id, alias.clone()))); confirmed.set(None); }>
+                                    on:click=move |_| { buyer.set(Some((id, alias.clone()))); completed.set(None); }>
                                     "Seleccionar"
                                 </button>
                             </li>
@@ -280,7 +336,7 @@ pub(super) fn Checkout(
                                     disabled=move || work.busy.get() || stock==0 || chosen() || cart.with(|lines| lines.len()>=MAX_LINES)
                                     on:click=move |_| {
                                         cart.update(|lines| lines.push(item.clone()));
-                                        confirmed.set(None);
+                                        completed.set(None);
                                     }>
                                     {move || if chosen() { "En el carrito" } else if stock==0 { "Sin stock" } else { "Agregar" }}
                                 </button>
@@ -325,9 +381,14 @@ pub(super) fn Checkout(
                     </ul>
                     <p id="sale-estimate">"Total estimado "<strong>{move || cart.with(|lines| estimate(lines)
                         .map(price_text).unwrap_or_else(|| "Revisa las cantidades".into()))}</strong></p>
-                    <button id="confirm-sale" disabled=move || buyer.with(Option::is_none) || cart.with(Vec::is_empty) || closed_live()>
-                        "Confirmar venta"
-                    </button>
+                    <div class="commerce-actions">
+                        <button id="confirm-sale" disabled=move || buyer.with(Option::is_none) || cart.with(Vec::is_empty) || closed_live()>
+                            "Confirmar venta"
+                        </button>
+                        <button id="create-reservation" class="secondary" disabled=move || buyer.with(Option::is_none) || cart.with(Vec::is_empty) || closed_live()>
+                            "Crear reserva"
+                        </button>
+                    </div>
                 </fieldset>
             </form>
         </section>

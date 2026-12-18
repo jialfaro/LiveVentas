@@ -19,7 +19,7 @@ Generadas con el flujo local de Spec Kit desde la especificación y el gate de
 
 ## US3 — Operación en tienda
 
-- [ ] T010-A Integrar reservas por cliente y variante, filtros, saldo, pago manual, revisión, devolución y configuración de TTL en Leptos.
+- [x] T010-A Integrar reservas por cliente y variante, filtros, saldo, pago manual, revisión, devolución y configuración de TTL en Leptos.
 - [ ] T010-B Probar el recorrido en Chrome móvil y escritorio, builds, casos nativos/Wasm, contrato, arranque limpio y auditoría. Registrar gate local y estado CI.
 
 ## Orden

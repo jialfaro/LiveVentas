@@ -107,7 +107,36 @@ recibos deben incluir su posición en la cadena desde esta versión.
   y xtask, las guardas del repositorio y las dos pruebas de OpenAPI. El
   contrato activo contiene 30 rutas y 38 operaciones.
 
-## Integración prevista
+## Usar reservas en Leptos
 
-T010 integra en Leptos los flujos de reservas y los prueba en Chrome local,
-en móvil y escritorio, con datos sintéticos. [Contrato de reservas](contracts/README.md).
+1. En una tienda, abre **Ventas → Nueva venta o reserva**. Selecciona un
+   cliente, agrega variantes al carrito y elige **Crear reserva**.
+2. Abre **Ver reserva y registrar abono**. Consulta el neto, el saldo y el
+   vencimiento en hora de Lima. Con saldo cero puedes confirmar la reserva
+   y abrir el mismo pedido para despacho.
+3. En **Reservas**, filtra por estado o abre **Plazo de reserva de la tienda**.
+   OWNER puede guardar un plazo que se aplica a las altas siguientes.
+4. En revisión, OWNER puede completar el abono o registrar una devolución
+   efectuada por fuera de LiveVentas. La cancelación para liberar prendas
+   requiere neto cero y confirmación del motivo.
+
+[Contrato de reservas](contracts/README.md).
+
+## Evidencia de T010-A
+
+- El caso `owner_manages_reservations_from_the_sales_workspace` de
+  `cargo xtask test-auth` pasó en Chrome de escritorio con el Worker HTTPS y
+  Supabase locales. Se comprobaron el cambio de plazo, el foco al abrir el
+  detalle, los abonos de S/ 20 y S/ 60, la confirmación y el paso al despacho.
+  Una segunda reserva pasó a revisión, registró una devolución externa y se
+  canceló. El filtro mostró el estado seleccionado y el inventario terminó
+  con físico 3 y reservado 0.
+- Pasaron los tres componentes Wasm en Chrome, la prueba nativa de acciones
+  por estado y rol, los builds de Trunk y del Worker, formato y Clippy del
+  frontend Wasm. Se conservaron el contrato y las rutas existentes.
+- La primera ejecución de la suite HTTPS falló al comprobar el mensaje de
+  abono tardío. El caso pasó de forma aislada y al repetir la suite. La
+  aserción ahora informa el estado HTTP y el código al fallar.
+
+T010-B continúa con la cobertura de reservas en móvil, el arranque limpio y
+la auditoría del gate de 004.

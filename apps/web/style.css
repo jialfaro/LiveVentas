@@ -78,3 +78,8 @@ button.secondary { background: white; color: #174f39; }
 @media (min-width: 48rem) {
     .sales-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.reservation-settings summary { cursor: pointer; font-weight: 650; }
+.reservation-warning { background: #fff3d6; border-inline-start: .25rem solid #9a640e; padding: .75rem; border-radius: .35rem; }
+.commerce .reservation-operation fieldset { border-block-start: 1px solid #d4ddd9; padding-block-start: .75rem; }
+.reservation-operation legend { padding-inline-end: .5rem; font-weight: 650; }

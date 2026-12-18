@@ -3,8 +3,8 @@
 Rama `004-reservations` · [Especificación](spec.md) ·
 [Gate local de 003](../003-live-sales/gate-review.md)
 
-T009-A a T009-E verificadas. La API Rust expone las reservas, los abonos,
-las devoluciones externas, la confirmación, la cancelación y el plazo por tienda.
+T009-A a T009-E y T010-A verificadas. Leptos permite operar las reservas desde
+el carrito y desde la lista de tienda mediante la API Rust.
 [Evidencia local](quickstart.md).
 
 ## Objetivo
@@ -45,7 +45,8 @@ cero y ejecución local, con CI Linux pendiente por la incidencia de 001.
   permisos con nueve migraciones verificadas por hash.
 - `apps/api/src/`, `crates/contracts/src/` y `contracts/openapi.json` contienen
   las rutas verificadas de reservas y los formatos existentes de 003.
-- `apps/web/src/` y `tests/foundation/tests/` para el flujo de tienda en navegador.
+- `apps/web/src/sales/` integra el carrito y la gestión de reservas.
+  `tests/foundation/tests/sales_e2e.rs` verifica el flujo en navegador.
 
 ## Secuencia
 
