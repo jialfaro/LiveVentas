@@ -1,6 +1,10 @@
 //! Transacciones completas con identidad verificada, locks y rol runtime mínimo.
+use crate::transaction::{order_month, read_member};
 use liveventas_application::{AddSeller, CreateTenant, StoreError, StoreResult, TenancyStore};
-use liveventas_domain::{remaining_capacity, Member, Subscription, Tenant, Uuid};
+use liveventas_domain::{
+    billing::{QuotaUsage, SubscriptionUsage},
+    remaining_capacity, Member, Subscription, Tenant, Uuid,
+};
 use sha2::{Digest, Sha256};
 use tokio_postgres::{types::Type, Client, Row, Transaction};
 
@@ -156,6 +160,49 @@ impl TenancyStore for PgTenancy<'_> {
             price_minor: row.get("price_minor"),
             max_members: row.get("max_members"),
             active_members: row.get("active_members"),
+        };
+        tx.commit().await.map_err(db)?;
+        Ok(result)
+    }
+    async fn subscription_usage(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+    ) -> StoreResult<SubscriptionUsage> {
+        let tx = read_member(self.client, user, tenant).await?;
+        let month = order_month(&tx).await?;
+        let row = tx
+            .query_typed_opt(
+                "SELECT p.code,p.price_minor,p.max_variants,p.max_orders,p.max_members,
+                        c.active_members,coalesce(u.used,0) AS used_orders,
+                        (SELECT count(*) FROM liveventas_private.variants v
+                         WHERE v.tenant_id=s.tenant_id AND v.active) AS active_variants
+                 FROM liveventas_private.subscriptions s
+                 JOIN liveventas_private.plans p ON p.code=s.plan_code
+                 JOIN liveventas_private.member_capacity c ON c.tenant_id=s.tenant_id
+                 LEFT JOIN liveventas_private.order_usage u
+                   ON u.tenant_id=s.tenant_id AND u.month_start=$2::date
+                 WHERE s.tenant_id=$1::uuid AND s.status='ACTIVE'",
+                &[(&tenant.to_string(), Type::TEXT), (&month, Type::TEXT)],
+            )
+            .await
+            .map_err(db)?
+            .ok_or(StoreError::NotFound)?;
+        let quota = |used: i64, limit: &str| {
+            QuotaUsage::new(used, i64::from(row.get::<_, i32>(limit)))
+                .ok_or(StoreError::Unavailable)
+        };
+        let result = SubscriptionUsage {
+            tenant_id: tenant,
+            plan_code: row.get("code"),
+            price_minor: row.get("price_minor"),
+            order_month_start: month,
+            variants: quota(row.get("active_variants"), "max_variants")?,
+            orders: quota(i64::from(row.get::<_, i32>("used_orders")), "max_orders")?,
+            members: quota(
+                i64::from(row.get::<_, i32>("active_members")),
+                "max_members",
+            )?,
         };
         tx.commit().await.map_err(db)?;
         Ok(result)

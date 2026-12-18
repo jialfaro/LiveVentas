@@ -609,6 +609,20 @@ fn reservations_and_shop_deadlines_work_over_https() {
     );
     let default_list = owner.call("GET", &orders, None);
     assert_eq!(default_list.body["quota"]["used"], 1);
+    let usage = owner.call("GET", &format!("{root}/subscription?include=usage"), None);
+    assert_eq!(usage.status, 200);
+    assert_eq!(
+        usage.body["variants"],
+        json!({"used":1,"limit":20,"remaining":19})
+    );
+    assert_eq!(
+        usage.body["orders"],
+        json!({"used":1,"limit":30,"remaining":29})
+    );
+    assert_eq!(
+        usage.body["order_month_start"],
+        default_list.body["quota"]["month_start"]
+    );
     assert_eq!(default_list.body["items"][0]["id"], order.to_string());
     assert!(default_list.body["items"][0].get("kind").is_none());
     let variants = owner.call("GET", &format!("{root}/variants"), None);

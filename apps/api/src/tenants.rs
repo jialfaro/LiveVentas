@@ -5,10 +5,10 @@ use crate::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use liveventas_application::{AddSeller, StoreError, TenancyStore};
 use liveventas_contracts::{
-    AddSellerRequest, CreateTenantRequest, ErrorCode, MemberResponse, SubscriptionResponse,
-    TenantList, TenantResponse,
+    AddSellerRequest, CreateTenantRequest, ErrorCode, MemberResponse, QuotaUsageResponse,
+    SubscriptionResponse, SubscriptionUsageResponse, TenantList, TenantResponse,
 };
-use liveventas_domain::{Tenant, Uuid};
+use liveventas_domain::{billing::QuotaUsage, Tenant, Uuid};
 use liveventas_persistence::tenancy::PgTenancy;
 use worker::{Context, Env, Method, Request, Response};
 
@@ -61,6 +61,13 @@ fn dto(tenant: Tenant) -> TenantResponse {
         slug: tenant.slug,
         created_at: tenant.created_at,
         role: tenant.role,
+    }
+}
+fn usage_dto(quota: QuotaUsage) -> QuotaUsageResponse {
+    QuotaUsageResponse {
+        used: quota.used(),
+        limit: quota.limit(),
+        remaining: quota.remaining(),
     }
 }
 pub(crate) fn key(req: &Request) -> AppResult<Uuid> {
@@ -206,6 +213,29 @@ pub async fn handle(
         return json(&dto(store.get(user, tenant).await?), 200);
     }
     if parts[4] == "subscription" {
+        let url = req.url()?;
+        let mut query = url.query_pairs();
+        match query.next() {
+            None => {}
+            Some((key, value))
+                if key == "include" && value == "usage" && query.next().is_none() =>
+            {
+                let usage = store.subscription_usage(user, tenant).await?;
+                return json(
+                    &SubscriptionUsageResponse {
+                        tenant_id: usage.tenant_id,
+                        plan_code: usage.plan_code,
+                        price_minor: usage.price_minor,
+                        order_month_start: usage.order_month_start,
+                        variants: usage_dto(usage.variants),
+                        orders: usage_dto(usage.orders),
+                        members: usage_dto(usage.members),
+                    },
+                    200,
+                );
+            }
+            _ => return Err(Failure::invalid()),
+        }
         let result = store.subscription(user, tenant).await?;
         return json(
             &SubscriptionResponse {

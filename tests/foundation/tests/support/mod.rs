@@ -126,7 +126,14 @@ fn validate_public_contract(url: &str, method: &str, request: Option<&Value>, re
     } else if path == "/v1/tenants" && method == "GET" {
         serde_json::from_value::<TenantList>(reply.body.clone()).is_ok()
     } else if path.ends_with("/subscription") {
-        serde_json::from_value::<SubscriptionResponse>(reply.body.clone()).is_ok()
+        if url
+            .query_pairs()
+            .any(|(key, value)| key == "include" && value == "usage")
+        {
+            serde_json::from_value::<SubscriptionUsageResponse>(reply.body.clone()).is_ok()
+        } else {
+            serde_json::from_value::<SubscriptionResponse>(reply.body.clone()).is_ok()
+        }
     } else if path.ends_with("/memberships") {
         serde_json::from_value::<MemberResponse>(reply.body.clone()).is_ok()
     } else if path.ends_with("/movements") {

@@ -1,7 +1,7 @@
 //! UI CSR Rust. Solo DTO públicos y CSRF en memoria; nunca lee JWT o cookies.
 use leptos::{prelude::*, wasm_bindgen::JsCast};
 use leptos_router::hooks::{use_location, use_navigate};
-use liveventas_contracts::TenantList;
+use liveventas_contracts::{QuotaUsageResponse, SubscriptionUsageResponse, TenantList};
 use serde_json::{json, Value};
 use wasm_bindgen_futures::JsFuture;
 
@@ -124,6 +124,30 @@ impl Client {
     }
 }
 
+async fn read_subscription(
+    client: Client,
+    tenant: &str,
+) -> Result<SubscriptionUsageResponse, String> {
+    let data = client
+        .call(
+            "GET",
+            &format!("/v1/tenants/{tenant}/subscription?include=usage"),
+            None,
+            None,
+        )
+        .await?;
+    serde_json::from_value(data).map_err(|_| "No se pudo leer el plan de la tienda".into())
+}
+
+fn quota_text(quota: &QuotaUsageResponse) -> String {
+    let usage = format!("{} de {}", quota.used, quota.limit);
+    if quota.used > quota.limit {
+        format!("{usage} · Límite superado")
+    } else {
+        usage
+    }
+}
+
 #[component]
 pub fn Console() -> impl IntoView {
     let location = use_location();
@@ -141,31 +165,42 @@ pub fn Console() -> impl IntoView {
     let stores = RwSignal::new(Vec::<(String, String, String)>::new());
     let next = RwSignal::new(None::<String>);
     let selected = RwSignal::new(None::<(String, String, String)>);
-    let subscription = RwSignal::new(String::new());
+    let subscription = RwSignal::new(None::<SubscriptionUsageResponse>);
     let owner = RwSignal::new(false);
-    let can_add = RwSignal::new(false);
     let my_id = RwSignal::new(String::new());
+    let navigation_revision = RwSignal::new(0_u64);
     // Mantener clave al reintentar tras error de red; cambiarla al editar el body.
     let create_key = RwSignal::new(uuid::Uuid::new_v4().to_string());
     let member_key = RwSignal::new(uuid::Uuid::new_v4().to_string());
     Effect::new(move |_| {
         let path = location.pathname.get();
+        let revision = navigation_revision.get_untracked() + 1;
+        navigation_revision.set(revision);
         busy.set(true);
         message.set(String::new());
         selected.set(None);
+        subscription.set(None);
         owner.set(false);
         leptos::task::spawn_local(async move {
-            match client.session().await {
+            let current = || navigation_revision.try_get_untracked() == Some(revision);
+            let session = client.session().await;
+            if !current() {
+                return;
+            }
+            match session {
                 Ok(session) => {
                     let signed_in = session["authenticated"].as_bool().unwrap_or(false);
                     authenticated.set(signed_in);
                     my_id.set(session["user_id"].as_str().unwrap_or("").into());
                     if signed_in && path.starts_with("/tiendas/") {
                         let id = path.trim_start_matches("/tiendas/");
-                        match client
+                        let tenant = client
                             .call("GET", &format!("/v1/tenants/{id}"), None, None)
-                            .await
-                        {
+                            .await;
+                        if !current() {
+                            return;
+                        }
+                        match tenant {
                             Ok(store) => {
                                 let role = store["role"].as_str().unwrap_or("").to_owned();
                                 owner.set(role == "OWNER");
@@ -174,27 +209,12 @@ pub fn Console() -> impl IntoView {
                                     store["name"].as_str().unwrap_or("").into(),
                                     role,
                                 )));
-                                match client
-                                    .call(
-                                        "GET",
-                                        &format!("/v1/tenants/{id}/subscription"),
-                                        None,
-                                        None,
-                                    )
-                                    .await
-                                {
-                                    Ok(plan) => {
-                                        can_add.set(
-                                            plan["active_members"].as_i64().unwrap_or(0)
-                                                < plan["max_members"].as_i64().unwrap_or(0),
-                                        );
-                                        subscription.set(format!(
-                                            "Plan {} · {} de {} miembros",
-                                            plan["plan_code"].as_str().unwrap_or(""),
-                                            plan["active_members"],
-                                            plan["max_members"]
-                                        ));
-                                    }
+                                let plan = read_subscription(client, id).await;
+                                if !current() {
+                                    return;
+                                }
+                                match plan {
+                                    Ok(plan) => subscription.set(Some(plan)),
                                     Err(error) => message.set(error),
                                 }
                             }
@@ -204,7 +224,11 @@ pub fn Console() -> impl IntoView {
                             }
                         }
                     } else if signed_in && path == "/tiendas" {
-                        match client.call("GET", "/v1/tenants", None, None).await {
+                        let list = client.call("GET", "/v1/tenants", None, None).await;
+                        if !current() {
+                            return;
+                        }
+                        match list {
                             Ok(list) => {
                                 stores.set(parse_stores(&list));
                                 next.set(list["next_cursor"].as_str().map(str::to_owned));
@@ -305,21 +329,38 @@ pub fn Console() -> impl IntoView {
         };
         busy.set(true);
         message.set(String::new());
+        let revision = navigation_revision.get_untracked();
         let body = json!({"user_id":seller.get_untracked()});
         leptos::task::spawn_local(async move {
-            match client
+            let added = client
                 .call(
                     "POST",
                     &format!("/v1/tenants/{id}/memberships"),
                     Some(body),
                     Some(member_key.get_untracked()),
                 )
-                .await
-            {
+                .await;
+            if navigation_revision.try_get_untracked() != Some(revision) {
+                return;
+            }
+            match added {
                 Ok(_) => {
                     member_key.set(uuid::Uuid::new_v4().to_string());
                     seller.set(String::new());
-                    message.set("Vendedor añadido".into());
+                    let plan = read_subscription(client, &id).await;
+                    if navigation_revision.try_get_untracked() != Some(revision) {
+                        return;
+                    }
+                    match plan {
+                        Ok(plan) => {
+                            subscription.set(Some(plan));
+                            message.set("Vendedor añadido".into());
+                        }
+                        Err(_) => {
+                            subscription.set(None);
+                            message.set("Vendedor añadido. Actualiza la tienda para consultar los cupos vigentes.".into());
+                        }
+                    }
                 }
                 Err(error) => message.set(error),
             }
@@ -417,11 +458,23 @@ pub fn Console() -> impl IntoView {
                                 <a id="open-sales" href=format!("/tiendas/{id}/ventas")>"Ventas"</a>
                             </nav>
                         })}
-                        <p>{move || subscription.get()}</p><p>"Tu rol: "{move || selected.get().map(|(_,_,role)|role_label(&role)).unwrap_or_default()}</p>
+                        {move || subscription.with(|data| data.as_ref().map(|data| view! {
+                            <section aria-labelledby="subscription-title">
+                                <h2 id="subscription-title">"Plan y uso"</h2>
+                                <p id="subscription-plan">{format!("Plan {} · {} al mes", data.plan_code, crate::catalog::price_text(data.price_minor))}</p>
+                                <dl class="stock-facts">
+                                    <div><dt>"Variantes activas"</dt><dd id="subscription-variants">{quota_text(&data.variants)}</dd></div>
+                                    <div><dt>"Pedidos y reservas del mes en Lima"</dt><dd id="subscription-orders">{quota_text(&data.orders)}</dd></div>
+                                    <div><dt>"Miembros activos"</dt><dd id="subscription-members">{quota_text(&data.members)}</dd></div>
+                                </dl>
+                            </section>
+                        }))}
+                        <p>"Tu rol: "{move || selected.get().map(|(_,_,role)|role_label(&role)).unwrap_or_default()}</p>
                         <Show when=move || owner.get()>
                             <h2>"Añadir vendedor"</h2><p>"Solo usuarios registrados, por UUID. No se envían invitaciones. FREE no tiene cupos adicionales."</p>
                             <form on:submit=add_seller><label for="seller-id">"UUID del usuario"</label><input id="seller-id" required minlength="36" maxlength="36" prop:value=move || seller.get() on:input=move |ev| { seller.set(event_target_value(&ev)); member_key.set(uuid::Uuid::new_v4().to_string()); }/>
-                            <button disabled=move || busy.get() || !can_add.get()>"Añadir vendedor"</button></form>
+                            <button disabled=move || busy.get() || subscription.with(|data|
+                                data.as_ref().is_none_or(|plan| plan.members.remaining == 0))>"Añadir vendedor"</button></form>
                         </Show>
                     </Show>
                 </Show>

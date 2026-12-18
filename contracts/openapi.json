@@ -735,7 +735,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Proyección mínima propia del plan; no permite mutaciones.",
+            "description": "Plan de la tienda. Con include=usage entrega uso, límite y cupos restantes, con pedidos del mes calendario de Lima.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -755,7 +755,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SubscriptionResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SubscriptionResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SubscriptionUsageResponse"
+                    }
+                  ]
                 }
               }
             }
@@ -787,7 +794,21 @@
           "503": {
             "$ref": "#/components/responses/Error503"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "Con usage incluye las cuotas del plan y su uso actual.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "usage"
+              ]
+            }
+          }
+        ]
       }
     },
     "/tenants/{tenantId}/memberships": {
@@ -4663,6 +4684,72 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "QuotaUsageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "used",
+          "limit",
+          "remaining"
+        ],
+        "properties": {
+          "used": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "SubscriptionUsageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tenant_id",
+          "plan_code",
+          "price_minor",
+          "order_month_start",
+          "variants",
+          "orders",
+          "members"
+        ],
+        "properties": {
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "price_minor": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "order_month_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "variants": {
+            "$ref": "#/components/schemas/QuotaUsageResponse"
+          },
+          "orders": {
+            "$ref": "#/components/schemas/QuotaUsageResponse"
+          },
+          "members": {
+            "$ref": "#/components/schemas/QuotaUsageResponse"
           }
         }
       }

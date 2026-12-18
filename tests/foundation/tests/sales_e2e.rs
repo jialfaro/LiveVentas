@@ -92,6 +92,10 @@ fn owner_and_seller_complete_a_live_sale_on_desktop_and_mobile() {
     );
     desktop.login(&owner_email, &owner_password);
     desktop.navigate(&root);
+    wait_text(&desktop, "#subscription-plan", "Plan FREE");
+    assert_eq!(desktop.text("#subscription-variants"), "1 de 20");
+    assert_eq!(desktop.text("#subscription-orders"), "0 de 30");
+    assert_eq!(desktop.text("#subscription-members"), "1 de 1");
     desktop.click("#open-sales");
     desktop.wait("#checkout-title");
     assert_eq!(desktop.text("#sale-origin"), "Venta manual");

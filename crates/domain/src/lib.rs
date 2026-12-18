@@ -1,4 +1,5 @@
 //! Reglas de negocio independientes del transporte y persistencia.
+pub mod billing;
 pub mod catalog;
 pub mod customers;
 pub mod inventory;

@@ -3,7 +3,7 @@ use crate::{
     catalog::{EFFECTIVE_PRICE, PRICE_HISTORY_JOIN},
     reservations::reconcile_variants,
     stock::{self, Movement, StockActor},
-    transaction::{begin_commerce, canonical, db, lock, read_member, set_context},
+    transaction::{begin_commerce, canonical, db, lock, order_month, read_member, set_context},
 };
 use liveventas_application::{
     reservations::ReservationDetail,
@@ -203,17 +203,6 @@ async fn sale_channel(
     } else {
         Err(StoreError::Conflict)
     }
-}
-
-async fn order_month(tx: &Transaction<'_>) -> StoreResult<String> {
-    let row = tx
-        .query_one(
-            "SELECT to_char(now() AT TIME ZONE 'America/Lima','YYYY-MM-01')",
-            &[],
-        )
-        .await
-        .map_err(db)?;
-    Ok(row.get(0))
 }
 
 async fn load_quota(tx: &Transaction<'_>, tenant: &str, month: String) -> StoreResult<OrderQuota> {

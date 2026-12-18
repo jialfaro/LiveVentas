@@ -1634,3 +1634,49 @@ async fn ttl_change_replays_once_and_preserves_private_owner_audit() {
     assert!(requests.is_empty());
     tx.rollback().await.unwrap();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn subscription_usage_preserves_excess_and_ignores_prior_months() {
+    use liveventas_application::TenancyStore;
+    use liveventas_persistence::tenancy::PgTenancy;
+
+    let shop = tenant().await;
+    seller(shop);
+    admin(&format!(
+        "UPDATE liveventas_private.subscriptions SET plan_code='FREE' WHERE tenant_id='{shop}';
+         INSERT INTO liveventas_private.order_usage(tenant_id,month_start,used)
+         VALUES('{shop}',(date_trunc('month',now() AT TIME ZONE 'America/Lima')-interval '1 month')::date,50);"
+    ));
+    let mut client = connect().await;
+    let mut store = PgTenancy::new(&mut client);
+    let empty = store.subscription_usage(user(3), shop).await.unwrap();
+    assert_eq!(empty.plan_code, "FREE");
+    assert_eq!((empty.orders.used(), empty.orders.remaining()), (0, 30));
+    assert_eq!(
+        (
+            empty.members.used(),
+            empty.members.limit(),
+            empty.members.remaining()
+        ),
+        (2, 1, 0)
+    );
+    assert_eq!(
+        store.subscription_usage(user(2), shop).await,
+        Err(StoreError::NotFound)
+    );
+
+    admin(&format!(
+        "INSERT INTO liveventas_private.order_usage(tenant_id,month_start,used)
+         VALUES('{shop}',date_trunc('month',now() AT TIME ZONE 'America/Lima')::date,31)"
+    ));
+    let current = store.subscription_usage(user(1), shop).await.unwrap();
+    assert_eq!(current.order_month_start, empty.order_month_start);
+    assert_eq!(
+        (
+            current.orders.used(),
+            current.orders.limit(),
+            current.orders.remaining()
+        ),
+        (31, 30, 0)
+    );
+}

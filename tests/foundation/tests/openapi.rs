@@ -43,6 +43,18 @@ fn openapi_parses_and_resolves_local_references() {
         );
     }
     assert!(json["paths"]["/health"]["get"]["responses"]["200"].is_object());
+    let subscription = &json["paths"]["/tenants/{tenantId}/subscription"]["get"];
+    assert_eq!(
+        subscription["parameters"][0]["schema"]["enum"],
+        serde_json::json!(["usage"])
+    );
+    assert_eq!(
+        subscription["responses"]["200"]["content"]["application/json"]["schema"]["oneOf"],
+        serde_json::json!([
+            {"$ref":"#/components/schemas/SubscriptionResponse"},
+            {"$ref":"#/components/schemas/SubscriptionUsageResponse"}
+        ])
+    );
     assert_eq!(
         json["components"]["schemas"]["ApiError"]["additionalProperties"],
         false

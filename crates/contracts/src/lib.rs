@@ -96,6 +96,25 @@ pub struct SubscriptionResponse {
 }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct QuotaUsageResponse {
+    pub used: i64,
+    pub limit: i64,
+    pub remaining: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubscriptionUsageResponse {
+    pub tenant_id: Uuid,
+    pub plan_code: String,
+    pub price_minor: i64,
+    pub order_month_start: String,
+    pub variants: QuotaUsageResponse,
+    pub orders: QuotaUsageResponse,
+    pub members: QuotaUsageResponse,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AddSellerRequest {
     pub user_id: Uuid,
 }

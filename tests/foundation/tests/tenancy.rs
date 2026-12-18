@@ -70,6 +70,28 @@ fn tenant_creation_is_atomic_idempotent_and_isolated() {
     assert_eq!(sub.body["plan_code"], "FREE");
     assert_eq!(sub.body["active_members"], 1);
     assert_eq!(sub.body["max_members"], 1);
+    assert!(sub.body.get("orders").is_none());
+    let usage = format!("/v1/tenants/{id}/subscription?include=usage");
+    let snapshot = a.call("GET", &usage, None);
+    assert_eq!(snapshot.status, 200);
+    assert_eq!(
+        snapshot.body["variants"],
+        json!({"used":0,"limit":20,"remaining":20})
+    );
+    assert_eq!(
+        snapshot.body["orders"],
+        json!({"used":0,"limit":30,"remaining":30})
+    );
+    assert_eq!(
+        snapshot.body["members"],
+        json!({"used":1,"limit":1,"remaining":0})
+    );
+    assert_eq!(b.call("GET", &usage, None).status, 404);
+    assert_eq!(
+        a.call("GET", &format!("{usage}&include=usage"), None)
+            .status,
+        400
+    );
     let headers = [
         ("Origin", ORIGIN.into()),
         ("Content-Type", "application/json".into()),
@@ -124,6 +146,12 @@ fn tenant_creation_is_atomic_idempotent_and_isolated() {
     assert_eq!(
         b.call("GET", &format!("/v1/tenants/{id}"), None).body["role"],
         "SELLER"
+    );
+    let seller_usage = b.call("GET", &usage, None);
+    assert_eq!(seller_usage.status, 200);
+    assert_eq!(
+        seller_usage.body["members"],
+        json!({"used":2,"limit":2,"remaining":0})
     );
     let headers_b = [
         ("Origin", ORIGIN.into()),
@@ -192,6 +220,7 @@ fn tenant_creation_is_atomic_idempotent_and_isolated() {
     assert_ne!(first.body["items"][0]["id"], second.body["items"][0]["id"]);
     assert!(second.body["next_cursor"].is_null());
     support::fixture_deactivate(uuid::Uuid::parse_str(id).unwrap(), user_b);
+    assert_eq!(b.call("GET", &usage, None).status, 404);
     assert_eq!(
         b.call("GET", &format!("/v1/tenants/{id}"), None).status,
         404

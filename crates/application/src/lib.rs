@@ -5,7 +5,9 @@ pub mod reports;
 pub mod reservations;
 pub mod sales;
 pub mod settlement;
-use liveventas_domain::{Member, Subscription, Tenant, TenantName, Uuid};
+use liveventas_domain::{
+    billing::SubscriptionUsage, Member, Subscription, Tenant, TenantName, Uuid,
+};
 use std::future::Future;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -49,6 +51,11 @@ pub trait TenancyStore {
         user: Uuid,
         tenant: Uuid,
     ) -> impl Future<Output = StoreResult<Subscription>>;
+    fn subscription_usage(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+    ) -> impl Future<Output = StoreResult<SubscriptionUsage>>;
     fn add_seller(&mut self, command: AddSeller) -> impl Future<Output = StoreResult<Member>>;
 }
 

@@ -1,0 +1,21 @@
+# Tareas — 005 Suscripciones
+
+Basadas en la [especificación](spec.md), el [plan](plan.md) y el gate local
+de 004. Se marcan tras ejecutar su evidencia.
+
+## Preparación y T011 — Planes y cuotas
+
+- [x] T011-P Preparar plan, contratos, modelo de datos y guía con Spec Kit desde la rama que sigue al gate de 004.
+- [x] T011-A Exponer el plan y las tres cuotas de la tienda en API y Leptos. Mantener la consulta de 001 y verificar uso, permisos y cupos restantes.
+- [ ] T011-B Incorporar períodos de PRO y BUSINESS, vencimiento y vuelta a FREE con reloj PostgreSQL, reconciliación y cobertura de concurrencia.
+- [ ] T011-C Verificar la última unidad de cada cuota, el cambio de mes en Lima y el acceso a pedidos y reservas previos tras el downgrade.
+
+## T012 — Operación de plataforma
+
+- [ ] T012-A Añadir autorización independiente y API de metadatos de tiendas, historial y activación manual idempotente y auditada. Probar escalación y revocación.
+- [ ] T012-B Implementar `/admin` en Leptos y verificar el recorrido desde sesión a activación. Verificar el requisito de MFA antes del piloto.
+
+## T013 — Gate de piloto
+
+- [ ] T013-A Probar restauración, correo y gestión de accesos, exportación, carga y controles de costos con datos sintéticos.
+- [ ] T013-B Revisar privacidad y avisos, documentar gate y resolver la aprobación específica antes de publicar o desplegar.
