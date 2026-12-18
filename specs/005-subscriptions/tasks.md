@@ -8,7 +8,7 @@ de 004. Se marcan tras ejecutar su evidencia.
 - [x] T011-P Preparar plan, contratos, modelo de datos y guía con Spec Kit desde la rama que sigue al gate de 004.
 - [x] T011-A Exponer el plan y las tres cuotas de la tienda en API y Leptos. Mantener la consulta de 001 y verificar uso, permisos y cupos restantes.
 - [x] T011-B Incorporar períodos de PRO y BUSINESS, vencimiento y vuelta a FREE con reloj PostgreSQL, reconciliación y cobertura de concurrencia.
-- [ ] T011-C Verificar la última unidad de cada cuota, el cambio de mes en Lima y el acceso a pedidos y reservas previos tras el downgrade.
+- [x] T011-C Verificar la última unidad de cada cuota, el cambio de mes en Lima y el acceso a pedidos y reservas previos tras el downgrade.
 
 ## T012 — Operación de plataforma
 

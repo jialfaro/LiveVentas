@@ -15,6 +15,12 @@ T011-B unifica la lectura del plan y sus límites efectivos. Al vencer el
 último período iniciado, la tienda vuelve a FREE y conserva el consumo y
 los pedidos previos. PostgreSQL y HTTPS ya verificaron la transición.
 
+T011-C verificó la concurrencia por el último cupo de variantes, pedidos y
+miembros. El alta del pedido y su cupo usan el mismo instante de PostgreSQL
+para el corte mensual en Lima. En HTTPS, una tienda al límite de FREE pudo
+operar sobre sus pedidos y reservas existentes. El siguiente incremento es
+T012-A, que incorpora la autorización independiente y la API de operador.
+
 ## Contexto técnico
 
 | Capa | Tecnología y alcance |

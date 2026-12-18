@@ -1,5 +1,5 @@
 use super::{
-    detail, load_quota, order, order_month, parse_id,
+    detail, load_quota, order, parse_id,
     settlement::{
         append_payment, latest_payment, list_ledger, payment_hash, remember, request_prior,
         stored_payment, LedgerKind, Operation, OrderScope,
@@ -370,7 +370,7 @@ impl ReservationStore for PgSales<'_> {
                 })
             })
             .collect::<StoreResult<_>>()?;
-        let quota = load_quota(&tx, &tenant_id, order_month(&tx).await?).await?;
+        let quota = load_quota(&tx, &tenant_id).await?;
         tx.commit().await.map_err(db)?;
         Ok(ReservationListing { items, quota })
     }

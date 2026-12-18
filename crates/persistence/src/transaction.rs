@@ -49,16 +49,7 @@ pub(super) async fn set_context(
     Ok(())
 }
 
-pub(super) async fn order_month(tx: &Transaction<'_>) -> StoreResult<String> {
-    let row = tx
-        .query_one(
-            "SELECT to_char(now() AT TIME ZONE 'America/Lima','YYYY-MM-01')",
-            &[],
-        )
-        .await
-        .map_err(db)?;
-    Ok(row.get(0))
-}
+pub(super) const ORDER_MONTH: &str = "liveventas_private.lima_month_start(statement_timestamp())";
 
 pub(super) async fn begin_commerce(
     client: &mut Client,

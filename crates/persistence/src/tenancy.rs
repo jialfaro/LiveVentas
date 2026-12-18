@@ -1,5 +1,5 @@
 //! Transacciones completas con identidad verificada, locks y rol runtime mínimo.
-use crate::transaction::{begin_commerce, order_month, read_member};
+use crate::transaction::{begin_commerce, read_member, ORDER_MONTH};
 use liveventas_application::{AddSeller, CreateTenant, StoreError, StoreResult, TenancyStore};
 use liveventas_domain::{
     billing::{QuotaUsage, SubscriptionUsage},
@@ -170,20 +170,20 @@ impl TenancyStore for PgTenancy<'_> {
         tenant: Uuid,
     ) -> StoreResult<SubscriptionUsage> {
         let tx = read_member(self.client, user, tenant).await?;
-        let month = order_month(&tx).await?;
-        let row = tx
-            .query_typed_opt(
-                "SELECT s.plan_code,s.price_minor,s.max_variants,s.max_orders,s.max_members,
+        let query = format!(
+            "SELECT s.plan_code,s.price_minor,s.max_variants,s.max_orders,s.max_members,
+                        to_char({ORDER_MONTH},'YYYY-MM-DD') AS order_month_start,
                         c.active_members,coalesce(u.used,0) AS used_orders,
                         (SELECT count(*) FROM liveventas_private.variants v
                          WHERE v.tenant_id=s.tenant_id AND v.active) AS active_variants
                  FROM liveventas_private.effective_subscriptions s
                  JOIN liveventas_private.member_capacity c ON c.tenant_id=s.tenant_id
                  LEFT JOIN liveventas_private.order_usage u
-                   ON u.tenant_id=s.tenant_id AND u.month_start=$2::date
-                 WHERE s.tenant_id=$1::uuid",
-                &[(&tenant.to_string(), Type::TEXT), (&month, Type::TEXT)],
-            )
+                   ON u.tenant_id=s.tenant_id AND u.month_start={ORDER_MONTH}
+                 WHERE s.tenant_id=$1::uuid"
+        );
+        let row = tx
+            .query_typed_opt(&query, &[(&tenant.to_string(), Type::TEXT)])
             .await
             .map_err(db)?
             .ok_or(StoreError::NotFound)?;
@@ -195,7 +195,7 @@ impl TenancyStore for PgTenancy<'_> {
             tenant_id: tenant,
             plan_code: row.get("plan_code"),
             price_minor: row.get("price_minor"),
-            order_month_start: month,
+            order_month_start: row.get("order_month_start"),
             variants: quota(row.get("active_variants"), "max_variants")?,
             orders: quota(i64::from(row.get::<_, i32>("used_orders")), "max_orders")?,
             members: quota(

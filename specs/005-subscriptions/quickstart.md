@@ -77,3 +77,32 @@ Una ejecución intermedia recibió respuestas no JSON en la suite de catálogo.
 Se añadió el estado HTTP al diagnóstico, omitiendo el cuerpo y la consulta.
 El arranque limpio final pasó con esta revisión. La verificación fue local
 y CI Linux queda pendiente.
+
+## Evidencia de T011-C
+
+- `cargo xtask verify-clean-foundation` pasó en `liveventas-clean-98d37aeb`
+  con 47 pruebas PostgreSQL, las suites HTTPS y los recorridos Chrome en
+  escritorio y móvil. También compiló Trunk y el Worker Wasm local.
+- PostgreSQL verificó la competencia entre alta y reactivación por el último
+  cupo de variantes, entre venta y reserva por el último pedido y entre
+  altas por el último miembro. Las pruebas de pedidos comprobaron el
+  rollback de stock y cuota y el consumo único ante reintentos.
+- El calendario de PostgreSQL se probó a las `04:59:59.999999Z` y
+  `05:00:00Z` del 1 de enero y el 1 de febrero, a ambos lados de la
+  medianoche de Lima. La prueba de concurrencia comprobó que la fecha del
+  pedido ganador coincide con el mes que registra su consumo.
+- Por HTTPS, una tienda que volvió a FREE con 30 de 30 pedidos rechazó el
+  pedido 31 y pudo consultar, cobrar, despachar y exportar pedidos previos.
+  También pudo abonar, confirmar y cancelar reservas previas. El consumo
+  permaneció en 30 y el stock terminó con dos unidades y cero reservas.
+- Dos ejecuciones de `cargo xtask migrate-foundation` verificaron las 12
+  migraciones. La comparación de contenido antes y después de aplicar
+  `202612180006_order_quota_calendar.sql` confirmó la conservación de los
+  198 pedidos y 112 contadores mensuales locales. Su SHA-256 es
+  `3d199c780c592d59f52801b01dba12cbd9f0d5ee1249b42bdf15d95316c0fb61`.
+- Pasaron `cargo xtask test-db-constraints` y `cargo xtask test-data-api`.
+  Se confirmó que la función de calendario solo puede ejecutarse desde el
+  rol operativo entre los roles probados y que la Data API mantiene
+  privadas 27 tablas y una vista. Pasaron el test de dominio de cuotas, las
+  dos pruebas OpenAPI, Clippy de persistencia, API Wasm y pruebas HTTPS,
+  formato y guardas de repositorio. CI Linux queda pendiente.

@@ -12,8 +12,10 @@
 Las consultas devuelven uso, límite y cupos restantes para cada recurso. Si el
 uso supera el límite, los cupos restantes son cero y se conserva el uso real.
 El sujeto verificado y la membresía activa restringen todas las lecturas.
-El punto de corte mensual se calcula con el reloj de PostgreSQL, dentro de la
-transacción que lee el plan.
+El punto de corte mensual se calcula con el reloj de PostgreSQL dentro de la
+misma sentencia que lee el plan. La creación de un pedido o reserva y el
+consumo de su cupo comparten el instante de la sentencia de alta, una vez
+adquirido el bloqueo de comercio de la tienda.
 
 El período comercial es independiente del mes calendario que mide el volumen
 de pedidos. El vencimiento se aplica al consultar el plan y al usar una cuota

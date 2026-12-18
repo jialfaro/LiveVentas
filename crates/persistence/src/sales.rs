@@ -3,7 +3,7 @@ use crate::{
     catalog::{EFFECTIVE_PRICE, PRICE_HISTORY_JOIN},
     reservations::reconcile_variants,
     stock::{self, Movement, StockActor},
-    transaction::{begin_commerce, canonical, db, lock, order_month, read_member, set_context},
+    transaction::{begin_commerce, canonical, db, lock, read_member, set_context, ORDER_MONTH},
 };
 use liveventas_application::{
     reservations::ReservationDetail,
@@ -205,46 +205,24 @@ async fn sale_channel(
     }
 }
 
-async fn load_quota(tx: &Transaction<'_>, tenant: &str, month: String) -> StoreResult<OrderQuota> {
+async fn load_quota(tx: &Transaction<'_>, tenant: &str) -> StoreResult<OrderQuota> {
+    let query = format!(
+        "SELECT to_char({ORDER_MONTH},'YYYY-MM-DD') AS month_start,
+            coalesce((SELECT s.max_orders FROM liveventas_private.effective_subscriptions s
+                      WHERE s.tenant_id=$1::uuid),0) AS max_orders,
+            coalesce((SELECT u.used FROM liveventas_private.order_usage u
+                      WHERE u.tenant_id=$1::uuid AND u.month_start={ORDER_MONTH}),0) AS used"
+    );
     let rows = tx
-        .query_typed(
-            "SELECT coalesce((SELECT s.max_orders FROM liveventas_private.effective_subscriptions s
-          WHERE s.tenant_id=$1::uuid),0) AS max_orders,
-         coalesce((SELECT u.used FROM liveventas_private.order_usage u
-          WHERE u.tenant_id=$1::uuid AND u.month_start=$2::date),0) AS used",
-            &[(&tenant, Type::TEXT), (&month, Type::TEXT)],
-        )
+        .query_typed(&query, &[(&tenant, Type::TEXT)])
         .await
         .map_err(db)?;
     let row = rows.first().ok_or(StoreError::Unavailable)?;
     Ok(OrderQuota {
-        month_start: month,
+        month_start: row.get("month_start"),
         used: row.get("used"),
         max_orders: row.get("max_orders"),
     })
-}
-
-async fn use_quota(tx: &Transaction<'_>, tenant: &str) -> StoreResult<()> {
-    let month = order_month(tx).await?;
-    // El límite se comprueba en la misma sentencia que consume el cupo.
-    let used = tx
-        .query_typed_opt(
-            "WITH allowance AS (
-                SELECT max_orders FROM liveventas_private.effective_subscriptions WHERE tenant_id=$1::uuid
-             )
-             INSERT INTO liveventas_private.order_usage AS u (tenant_id,month_start,used)
-             SELECT $1::uuid,$2::date,1 FROM allowance WHERE max_orders>0
-             ON CONFLICT (tenant_id,month_start) DO UPDATE SET used=u.used+1
-             WHERE u.used<(SELECT max_orders FROM allowance)
-             RETURNING used",
-            &[(&tenant, Type::TEXT), (&month, Type::TEXT)],
-        )
-        .await
-        .map_err(db)?;
-    if used.is_none() {
-        return Err(StoreError::Capacity);
-    }
-    Ok(())
 }
 
 struct SaleLine<'a> {
@@ -365,7 +343,6 @@ async fn write_order(
         return Err(StoreError::NotFound);
     }
     let channel = sale_channel(tx, &tenant, command.live_session).await?;
-    use_quota(tx, &tenant).await?;
     lock(tx, &["catalog-capacity", &tenant]).await?;
     let catalog = prices(tx, &tenant, variants).await?;
     let amount = command
@@ -375,17 +352,43 @@ async fn write_order(
     let id = command.id.to_string();
     let live = command.live_session.map(|id| id.to_string());
     let (kind_name, status, operation) = kind.values();
-    let inserted = tx.query_typed(
-        "INSERT INTO liveventas_private.orders(id,tenant_id,customer_id,live_session_id,channel,
+    // La fecha de creación y el mes del contador usan el mismo reloj de sentencia.
+    let query = format!(
+        "WITH allowance AS (
+             SELECT max_orders FROM liveventas_private.effective_subscriptions WHERE tenant_id=$2::uuid
+         ), admitted AS (
+             INSERT INTO liveventas_private.order_usage AS u (tenant_id,month_start,used)
+             SELECT $2::uuid,{ORDER_MONTH},1 FROM allowance WHERE max_orders>0
+             ON CONFLICT (tenant_id,month_start) DO UPDATE SET used=u.used+1
+             WHERE u.used<(SELECT max_orders FROM allowance)
+             RETURNING tenant_id
+         )
+         INSERT INTO liveventas_private.orders(id,tenant_id,customer_id,live_session_id,channel,
                                                total_minor,created_by,kind,commercial_status,expires_at)
          SELECT $1::uuid,t.id,$3::uuid,$4::uuid,$5,$6,$7::uuid,$8,$9,
                 CASE WHEN $8='RESERVATION' THEN statement_timestamp()+make_interval(mins => t.reservation_ttl_minutes) END
-         FROM liveventas_private.tenants t WHERE t.id=$2::uuid RETURNING id::text",
-        &[(&id,Type::TEXT),(&tenant,Type::TEXT),(&customer,Type::TEXT),(&live,Type::TEXT),
-          (&channel,Type::TEXT),(&amount,Type::INT8),(&user,Type::TEXT),(&kind_name,Type::TEXT),(&status,Type::TEXT)],
-    ).await.map_err(db)?;
+         FROM admitted a JOIN liveventas_private.tenants t ON t.id=a.tenant_id
+         RETURNING id::text"
+    );
+    let inserted = tx
+        .query_typed(
+            &query,
+            &[
+                (&id, Type::TEXT),
+                (&tenant, Type::TEXT),
+                (&customer, Type::TEXT),
+                (&live, Type::TEXT),
+                (&channel, Type::TEXT),
+                (&amount, Type::INT8),
+                (&user, Type::TEXT),
+                (&kind_name, Type::TEXT),
+                (&status, Type::TEXT),
+            ],
+        )
+        .await
+        .map_err(db)?;
     if inserted.len() != 1 {
-        return Err(StoreError::NotFound);
+        return Err(StoreError::Capacity);
     }
     set_context(tx, "liveventas.sale_order", &id).await?;
     let balances = stock::lock_balances(tx, &tenant, variants).await?;
@@ -529,7 +532,7 @@ impl SalesStore for PgSales<'_> {
             .await
             .map_err(db)?;
         let items = rows.iter().map(order).collect::<StoreResult<_>>()?;
-        let quota = load_quota(&tx, &tenant.to_string(), order_month(&tx).await?).await?;
+        let quota = load_quota(&tx, &tenant.to_string()).await?;
         tx.commit().await.map_err(db)?;
         Ok(OrderListing { items, quota })
     }

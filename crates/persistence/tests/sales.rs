@@ -217,10 +217,10 @@ async fn quota_race_is_monthly_and_rollbacks_leave_no_side_effects() {
         left.confirm(sale(shop, user(1), buyer, &[(item, 1)])),
         right.confirm(sale(shop, user(1), buyer, &[(item, 1)]))
     );
-    assert!(matches!(
-        (&a, &b),
-        (Ok(_), Err(StoreError::Capacity)) | (Err(StoreError::Capacity), Ok(_))
-    ));
+    let order = match (a, b) {
+        (Ok(order), Err(StoreError::Capacity)) | (Err(StoreError::Capacity), Ok(order)) => order,
+        _ => panic!("Solo una venta puede consumir el último cupo"),
+    };
     assert_eq!(
         admin(&format!(
             "SELECT on_hand,reserved FROM liveventas_private.inventory WHERE tenant_id='{shop}';"
@@ -229,6 +229,41 @@ async fn quota_race_is_monthly_and_rollbacks_leave_no_side_effects() {
         "5|2"
     );
     assert_eq!(admin(&format!("SELECT array_agg(used ORDER BY month_start)::text FROM liveventas_private.order_usage WHERE tenant_id='{shop}';")).trim(),"{30,30}");
+    let order_id = order.order.id;
+    assert_eq!(
+        admin(&format!(
+            "SELECT count(*) FROM liveventas_private.orders o
+         JOIN liveventas_private.order_usage u ON u.tenant_id=o.tenant_id
+           AND u.month_start=liveventas_private.lima_month_start(o.created_at)
+         WHERE o.tenant_id='{shop}' AND o.id='{order_id}' AND u.used=30;"
+        ))
+        .trim(),
+        "1"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn order_month_switches_at_lima_midnight_even_across_utc_year_rollover() {
+    let mut client = connect().await;
+    let tx = begin_identity(&mut client, user(1)).await.unwrap();
+    for (instant, expected) in [
+        ("2026-12-31T23:59:59Z", "2026-12-01"),
+        ("2027-01-01T04:59:59.999999Z", "2026-12-01"),
+        ("2027-01-01T05:00:00Z", "2027-01-01"),
+        ("2027-02-01T04:59:59Z", "2027-01-01"),
+        ("2027-02-01T05:00:00Z", "2027-02-01"),
+    ] {
+        let month: String = tx
+            .query_one(
+                "SELECT liveventas_private.lima_month_start($1::text::timestamptz)::text",
+                &[&instant],
+            )
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(month, expected, "{instant}");
+    }
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test(flavor = "current_thread")]

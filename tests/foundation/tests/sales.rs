@@ -230,24 +230,101 @@ fn checkout_is_confirmed_priced_idempotent_and_scoped_over_https() {
 }
 
 #[test]
-fn free_monthly_quota_rejects_order_31_without_consuming_stock() {
+fn downgrade_preserves_order_operations_at_the_free_monthly_limit() {
     let mut owner = Browser::default();
     support::signup(&mut owner);
     let root = shop(&owner);
+    let tenant = root.rsplit('/').next().unwrap().parse().unwrap();
+    support::fixture_subscription_period(tenant, false);
     let orders = format!("{root}/orders");
     let variant = sku(&owner, &root, "CUPO", 31);
     let buyer = customer(&owner, &root);
-    for _ in 0..30 {
+    let sale = payload(buyer, variant, 1);
+    let key = Uuid::new_v4();
+    let sold = post(&owner, &orders, sale.clone(), key);
+    assert_eq!(sold.status, 201);
+    let sale_path = format!("{orders}/{}", sold.body["order"]["id"].as_str().unwrap());
+    let reservation = |owner: &Browser| {
+        let mut payload = payload(buyer, variant, 1);
+        payload["kind"] = json!("RESERVATION");
+        let held = create(owner, &orders, payload);
+        assert_eq!(held.status, 201);
+        format!("{orders}/{}", held.body["order"]["id"].as_str().unwrap())
+    };
+    let to_confirm = reservation(&owner);
+    let to_cancel = reservation(&owner);
+    for _ in 0..27 {
         assert_eq!(
             create(&owner, &orders, payload(buyer, variant, 1)).status,
             201
         );
     }
+    support::fixture_subscription_period(tenant, true);
+    let plan = owner.call("GET", &format!("{root}/subscription?include=usage"), None);
+    assert_eq!(plan.body["plan_code"], "FREE");
+    assert_eq!(
+        plan.body["orders"],
+        json!({"used":30,"limit":30,"remaining":0})
+    );
     error(
-        create(&owner, &orders, payload(buyer, variant, 1)),
+        create(&owner, &orders, sale.clone()),
         409,
         "CAPACITY_EXCEEDED",
     );
+    let result = owner.call("GET", &format!("{root}/variants?q=CUPO"), None);
+    assert_eq!(result.body["items"][0]["on_hand"], 3);
+    assert_eq!(result.body["items"][0]["reserved"], 2);
+
+    assert_eq!(post(&owner, &orders, sale, key).body, sold.body);
+    assert_eq!(owner.call("GET", &sale_path, None).status, 200);
+    for path in [&sale_path, &to_confirm] {
+        assert_eq!(
+            create(
+                &owner,
+                &format!("{path}/payments"),
+                json!({"method":"YAPE","amount_minor":4990})
+            )
+            .status,
+            201
+        );
+    }
+    for stage in ["PREPARING", "DELIVERED"] {
+        assert_eq!(
+            create(
+                &owner,
+                &format!("{sale_path}/fulfillment"),
+                json!({"status":stage})
+            )
+            .status,
+            200
+        );
+    }
+    let confirmed = create(&owner, &format!("{to_confirm}/confirm"), json!({}));
+    assert_eq!(confirmed.body["order"]["commercial_status"], "CONFIRMED");
+    let cancelled = create(
+        &owner,
+        &format!("{to_cancel}/cancel"),
+        json!({"reason":"Cancelación sintética al vencer el plan"}),
+    );
+    assert_eq!(cancelled.body["order"]["commercial_status"], "CANCELLED");
+    assert_eq!(
+        owner
+            .call("GET", &format!("{to_cancel}?kind=RESERVATION"), None)
+            .status,
+        200
+    );
+
+    let exported = csv(&owner, &format!("{orders}/export?limit=50"));
+    assert_eq!(exported.status, 200);
+    assert!(exported
+        .body
+        .contains(sold.body["order"]["id"].as_str().unwrap()));
+    assert!(exported
+        .body
+        .contains(confirmed.body["order"]["id"].as_str().unwrap()));
+    assert!(!exported
+        .body
+        .contains(cancelled.body["order"]["id"].as_str().unwrap()));
     let list = owner.call("GET", &orders, None);
     assert_eq!(list.status, 200);
     assert_eq!(list.body["quota"]["used"], 30);
@@ -257,7 +334,8 @@ fn free_monthly_quota_rejects_order_31_without_consuming_stock() {
         .unwrap()
         .ends_with("-01"));
     let result = owner.call("GET", &format!("{root}/variants?q=CUPO"), None);
-    assert_eq!(result.body["items"][0]["on_hand"], 1);
+    assert_eq!(result.body["items"][0]["on_hand"], 2);
+    assert_eq!(result.body["items"][0]["reserved"], 0);
     owner.call("POST", "/v1/auth/logout", None);
 }
 
