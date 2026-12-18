@@ -4,7 +4,7 @@ fn openapi_parses_and_resolves_local_references() {
     let source = include_str!("../../../contracts/openapi.json");
     let api: openapiv3::OpenAPI = serde_json::from_str(source).unwrap();
     assert_eq!(api.openapi, "3.0.3");
-    assert_eq!(api.paths.paths.len(), 26);
+    assert_eq!(api.paths.paths.len(), 30);
     let json: serde_json::Value = serde_json::from_str(source).unwrap();
     check_references(&json, &json);
     let mut operations = std::collections::BTreeSet::new();
@@ -13,7 +13,7 @@ fn openapi_parses_and_resolves_local_references() {
             assert!(operations.insert(operation.operation_id.as_ref().unwrap()));
         }
     }
-    assert_eq!(operations.len(), 32);
+    assert_eq!(operations.len(), 38);
     for name in [
         "Credentials",
         "ConfirmEmail",
@@ -30,6 +30,10 @@ fn openapi_parses_and_resolves_local_references() {
         "SaleLineRequest",
         "RecordPaymentRequest",
         "ChangeFulfillmentRequest",
+        "ReservationPaymentRequest",
+        "CancelReservationRequest",
+        "ConfirmReservationRequest",
+        "SetReservationSettingsRequest",
     ] {
         assert_eq!(
             json["components"]["schemas"][name]["additionalProperties"],
@@ -87,6 +91,12 @@ fn reservation_draft_validates_and_preserves_existing_sale_payloads() {
     assert_eq!(operations.len(), 11);
 
     let sale_schemas = &active["components"]["schemas"];
+    for (path, item) in draft["paths"].as_object().unwrap() {
+        assert_eq!(item, &active["paths"][path], "Ruta de reservas {path}");
+    }
+    for (name, schema) in schemas.as_object().unwrap() {
+        assert_eq!(schema, &sale_schemas[name], "Esquema de reservas {name}");
+    }
     let mut sale_intent = schemas["SaleIntentRequest"].clone();
     assert_eq!(
         sale_intent["properties"]

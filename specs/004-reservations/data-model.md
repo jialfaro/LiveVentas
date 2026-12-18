@@ -4,7 +4,8 @@
 
 | Entidad | Cambio previsto |
 | --- | --- |
-| tenants | Reutilizar `reservation_ttl_minutes` de 001, con valor inicial 1440. Escribir con OWNER vigente y auditar el cambio. |
+| tenants | `reservation_ttl_minutes` de 001 tiene valor inicial 1440. OWNER vigente puede modificarlo para las reservas siguientes. |
+| reservation_settings_requests | Guardar el plazo anterior y el aplicado por tienda, actor y clave, con RLS y FK compuesta. Actualizar la tienda y registrar auditoría en la misma transacción. |
 | orders | RESERVATION nace HELD con expires_at fijo. La consulta obtiene `confirmed_at` del asiento de historial de la conversión. Los datos de venta de 003 conservan su fecha de alta. |
 | order_items | Conservar FK de tienda, cantidad y datos congelados. Retener y consumir las mismas líneas. |
 | stock_movements | Añadir tipo y deltas reservados. Una retención y una sola salida por línea de reserva. La salida puede liberar o consumir. Movimientos de ventas y ajustes previos se conservan. |
@@ -66,3 +67,9 @@ La comprobación compara el tipo de operación y el hash del carrito ordenado.
 Se conserva el hash de ventas de 003. Omitir el tipo y declarar SALE son la
 misma intención en el contrato propuesto. El replay de alta conserva el
 resultado original y la consulta de reserva muestra el estado vigente.
+
+La lista de reservas aplica el filtro de estado al instante de selección en
+PostgreSQL. Reconcilia los vencimientos de las filas de esa página en orden
+de UUID antes de responder. La configuración del plazo comparte el lock de
+comercio con el alta. Repetir un cambio devuelve el plazo aplicado por esa
+solicitud, mientras que la consulta de configuración devuelve el vigente.

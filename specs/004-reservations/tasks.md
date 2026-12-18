@@ -15,7 +15,7 @@ Generadas con el flujo local de Spec Kit desde la especificación y el gate de
 ## US2 — Cobro, resolución y TTL
 
 - [x] T009-D Integrar abonos, devolución OWNER, confirmación y cancelación con la cadena de asientos y el reloj bajo lock. Probar expiración frente a abono, devolución concurrente, confirmación única y snapshots.
-- [ ] T009-E Exponer API y TTL de tienda, actualizar OpenAPI principal y validar HTTPS, roles, CSRF, usos de 003 y Data API. Mantener el alcance del Worker y Docker locales.
+- [x] T009-E Exponer API y TTL de tienda, actualizar OpenAPI principal y validar HTTPS, roles, CSRF, usos de 003 y Data API. Mantener el alcance del Worker y Docker locales.
 
 ## US3 — Operación en tienda
 

@@ -5,9 +5,13 @@ use support::{Browser, Reply, ORIGIN};
 use uuid::Uuid;
 
 fn post(browser: &Browser, path: &str, value: Value, key: Uuid) -> Reply {
+    write(browser, "POST", path, value, key)
+}
+
+fn write(browser: &Browser, method: &str, path: &str, value: Value, key: Uuid) -> Reply {
     support::request(
         &format!("{ORIGIN}{path}"),
-        "POST",
+        method,
         &[
             ("Content-Type", "application/json".into()),
             ("Origin", ORIGIN.into()),
@@ -68,11 +72,14 @@ fn shop(browser: &Browser) -> String {
     )
 }
 fn sku(browser: &Browser, root: &str, name: &str, stock: i64) -> Uuid {
+    stocked_variant(browser, root, name, stock, 4990)
+}
+fn stocked_variant(browser: &Browser, root: &str, name: &str, stock: i64, price: i64) -> Uuid {
     let variant = id(&create(
         browser,
         &format!("{root}/products"),
         json!({"name":"Polo sintético","variant":{
-            "sku":name,"size":"M","color":"Azul","price_minor":4990,
+            "sku":name,"size":"M","color":"Azul","price_minor":price,
         }}),
     ));
     assert_eq!(
@@ -146,7 +153,12 @@ fn checkout_is_confirmed_priced_idempotent_and_scoped_over_https() {
     assert_eq!(response.body["order"]["balance_minor"], 9980);
     assert_eq!(response.body["items"][0]["unit_price_minor"], 4990);
     let order = response.body["order"]["id"].as_str().unwrap();
-    assert_eq!(post(&owner, &orders, request, key).body, response.body);
+    let mut explicit_sale = request;
+    explicit_sale["kind"] = json!("SALE");
+    assert_eq!(
+        post(&owner, &orders, explicit_sale, key).body,
+        response.body
+    );
     error(
         post(&owner, &orders, payload(buyer, regular, 1), key),
         409,
@@ -425,4 +437,308 @@ fn manual_receipt_and_fulfillment_preserve_balance_and_history_over_https() {
     error(seller.call("GET", &export, None), 404, "NOT_FOUND");
     seller.call("POST", "/v1/auth/logout", None);
     owner.call("POST", "/v1/auth/logout", None);
+}
+
+#[test]
+fn reservations_and_shop_deadlines_work_over_https() {
+    let mut owner = Browser::default();
+    let mut seller = Browser::default();
+    support::signup(&mut owner);
+    let (_, _, seller_id) = support::signup(&mut seller);
+    let root = shop(&owner);
+    let tenant: Uuid = root.rsplit('/').next().unwrap().parse().unwrap();
+    let orders = format!("{root}/orders");
+    let settings = format!("{root}/reservation-settings");
+    let variant = stocked_variant(&owner, &root, "RES-HTTPS", 5, 4000);
+    let buyer = customer(&owner, &root);
+    let mut intent = payload(buyer, variant, 2);
+    intent["kind"] = json!("RESERVATION");
+
+    assert_eq!(
+        owner.call("GET", &settings, None).body["reservation_ttl_minutes"],
+        1440
+    );
+    error(seller.call("GET", &settings, None), 404, "NOT_FOUND");
+    error(
+        seller.call("GET", &format!("{orders}?kind=RESERVATION"), None),
+        404,
+        "NOT_FOUND",
+    );
+    support::fixture_plan(tenant);
+    assert_eq!(
+        create(
+            &owner,
+            &format!("{root}/memberships"),
+            json!({"user_id":seller_id})
+        )
+        .status,
+        201
+    );
+
+    let key = Uuid::new_v4();
+    let created = post(&seller, &orders, intent.clone(), key);
+    assert_eq!(created.status, 201, "{:?}", created.body);
+    assert_eq!(created.body["order"]["commercial_status"], "HELD");
+    assert_eq!(created.body["order"]["kind"], "RESERVATION");
+    let order: Uuid = serde_json::from_value(created.body["order"]["id"].clone()).unwrap();
+    let detail = format!("{orders}/{order}");
+    let payments = format!("{detail}/payments");
+    let before = created.body["order"]["expires_at"].clone();
+    let ttl = json!({"reservation_ttl_minutes":60});
+    error(
+        seller.custom("PATCH", &settings, Some(ttl.clone()), false, Some(ORIGIN)),
+        403,
+        "CSRF_REJECTED",
+    );
+    error(
+        write(&seller, "PATCH", &settings, ttl.clone(), Uuid::new_v4()),
+        403,
+        "FORBIDDEN",
+    );
+    let ttl_key = Uuid::new_v4();
+    let updated = write(&owner, "PATCH", &settings, ttl.clone(), ttl_key);
+    assert_eq!(updated.status, 200, "{:?}", updated.body);
+    assert_eq!(updated.body["reservation_ttl_minutes"], 60);
+    assert_eq!(
+        write(
+            &owner,
+            "PATCH",
+            &settings,
+            json!({"reservation_ttl_minutes":30}),
+            Uuid::new_v4()
+        )
+        .status,
+        200
+    );
+    assert_eq!(
+        write(&owner, "PATCH", &settings, ttl, ttl_key).body,
+        updated.body
+    );
+    error(
+        write(
+            &owner,
+            "PATCH",
+            &settings,
+            json!({"reservation_ttl_minutes":30}),
+            ttl_key,
+        ),
+        409,
+        "CONFLICT",
+    );
+    assert_eq!(
+        seller.call("GET", &settings, None).body["reservation_ttl_minutes"],
+        30
+    );
+    assert_eq!(
+        owner
+            .call("GET", &format!("{detail}?kind=RESERVATION"), None)
+            .body["order"]["expires_at"],
+        before
+    );
+    error(owner.call("GET", &detail, None), 404, "NOT_FOUND");
+    error(
+        owner.call("GET", &format!("{orders}?status=HELD"), None),
+        400,
+        "INVALID_REQUEST",
+    );
+    let holds = owner.call(
+        "GET",
+        &format!("{orders}?kind=RESERVATION&status=HELD&limit=1"),
+        None,
+    );
+    assert_eq!(holds.body["items"][0]["id"], order.to_string());
+    assert_eq!(holds.body["quota"]["used"], 1);
+    error(
+        create(&owner, &orders, payload(buyer, variant, 4)),
+        409,
+        "CONFLICT",
+    );
+
+    let deposit = json!({"method":"YAPE","amount_minor":2000});
+    let payment_key = Uuid::new_v4();
+    let paid = post(&seller, &payments, deposit.clone(), payment_key);
+    assert_eq!(paid.status, 201);
+    assert_eq!(paid.body["recording"], "MANUAL");
+    assert_eq!(paid.body["balance_after_minor"], 6000);
+    assert_eq!(
+        seller.call("GET", &payments, None).body["items"][0],
+        paid.body
+    );
+    error(
+        create(&owner, &format!("{detail}/confirm"), json!({})),
+        409,
+        "CONFLICT",
+    );
+    assert_eq!(
+        create(
+            &seller,
+            &payments,
+            json!({"method":"PLIN","amount_minor":6000})
+        )
+        .status,
+        201
+    );
+    let confirm_key = Uuid::new_v4();
+    let confirmed = post(
+        &seller,
+        &format!("{detail}/confirm"),
+        json!({}),
+        confirm_key,
+    );
+    assert_eq!(confirmed.status, 200);
+    assert_eq!(confirmed.body["order"]["id"], order.to_string());
+    assert_eq!(confirmed.body["order"]["commercial_status"], "CONFIRMED");
+    assert!(confirmed.body["order"]["confirmed_at"].is_string());
+    assert_eq!(
+        post(
+            &seller,
+            &format!("{detail}/confirm"),
+            json!({}),
+            confirm_key
+        )
+        .body,
+        confirmed.body
+    );
+    assert_eq!(
+        post(&seller, &payments, deposit, payment_key).body,
+        paid.body
+    );
+    assert_eq!(
+        post(&seller, &orders, intent.clone(), key).body,
+        created.body
+    );
+    let default_list = owner.call("GET", &orders, None);
+    assert_eq!(default_list.body["quota"]["used"], 1);
+    assert_eq!(default_list.body["items"][0]["id"], order.to_string());
+    assert!(default_list.body["items"][0].get("kind").is_none());
+    let variants = owner.call("GET", &format!("{root}/variants"), None);
+    assert_eq!(variants.body["items"][0]["on_hand"], 3);
+    assert_eq!(variants.body["items"][0]["reserved"], 0);
+    assert_eq!(
+        create(
+            &seller,
+            &format!("{detail}/fulfillment"),
+            json!({"status":"PREPARING"})
+        )
+        .status,
+        200
+    );
+    let new = create(&seller, &orders, intent);
+    assert_eq!(new.status, 201);
+    assert!(new.body["order"]["expires_at"].as_str().unwrap() < before.as_str().unwrap());
+}
+
+#[test]
+fn expired_reservations_and_external_refunds_are_scoped_over_https() {
+    let mut owner = Browser::default();
+    let mut seller = Browser::default();
+    let mut outsider = Browser::default();
+    support::signup(&mut owner);
+    let (_, _, seller_id) = support::signup(&mut seller);
+    support::signup(&mut outsider);
+    let root = shop(&owner);
+    let other = shop(&outsider);
+    let tenant: Uuid = root.rsplit('/').next().unwrap().parse().unwrap();
+    support::fixture_plan(tenant);
+    assert_eq!(
+        create(
+            &owner,
+            &format!("{root}/memberships"),
+            json!({"user_id":seller_id})
+        )
+        .status,
+        201
+    );
+    let orders = format!("{root}/orders");
+    let variant = sku(&owner, &root, "RES-EXP", 2);
+    let mut intent = payload(customer(&owner, &root), variant, 1);
+    intent["kind"] = json!("RESERVATION");
+    let make_hold = |intent| {
+        let reply = create(&owner, &orders, intent);
+        assert_eq!(reply.status, 201);
+        serde_json::from_value::<Uuid>(reply.body["order"]["id"].clone()).unwrap()
+    };
+    let unpaid = make_hold(intent.clone());
+    let paid = make_hold(intent);
+    let holds = format!("{orders}?kind=RESERVATION&status=HELD&limit=1");
+    let first = owner.call("GET", &holds, None);
+    let next = first.body["next_cursor"].as_str().unwrap();
+    let second = owner.call("GET", &format!("{holds}&cursor={next}"), None);
+    assert_ne!(first.body["items"][0]["id"], second.body["items"][0]["id"]);
+    assert!(second.body["next_cursor"].is_null());
+    let detail = format!("{orders}/{paid}");
+    let payments = format!("{detail}/payments");
+    let refunds = format!("{detail}/refunds");
+    let money = json!({"method":"YAPE","amount_minor":2000});
+    assert_eq!(create(&seller, &payments, money.clone()).status, 201);
+    support::fixture_expire(tenant, unpaid, paid);
+
+    let expired = owner.call(
+        "GET",
+        &format!("{orders}?kind=RESERVATION&status=EXPIRED"),
+        None,
+    );
+    assert_eq!(expired.status, 200);
+    assert_eq!(expired.body["items"][0]["id"], unpaid.to_string());
+    let late = create(
+        &owner,
+        &format!("{orders}/{unpaid}/payments"),
+        money.clone(),
+    );
+    assert!(late.body["message"].as_str().unwrap().contains("venció"));
+    error(late, 409, "CONFLICT");
+    let review = owner.call(
+        "GET",
+        &format!("{orders}?kind=RESERVATION&status=REVIEW_REQUIRED"),
+        None,
+    );
+    assert_eq!(review.body["items"][0]["id"], paid.to_string());
+    error(outsider.call("GET", &refunds, None), 404, "NOT_FOUND");
+    error(
+        outsider.call("GET", &format!("{other}/orders/{paid}/refunds"), None),
+        404,
+        "NOT_FOUND",
+    );
+    error(create(&seller, &refunds, money.clone()), 403, "FORBIDDEN");
+    error(create(&owner, &payments, money.clone()), 409, "CONFLICT");
+    let explicit = json!({"method":"PLIN","amount_minor":100,"review_resolution":true});
+    error(
+        create(&seller, &payments, explicit.clone()),
+        403,
+        "FORBIDDEN",
+    );
+    assert_eq!(create(&owner, &payments, explicit).status, 201);
+    let refund_key = Uuid::new_v4();
+    let refund = post(&owner, &refunds, money.clone(), refund_key);
+    assert_eq!(refund.status, 201);
+    assert_eq!(refund.body["kind"], "REFUND");
+    assert_eq!(refund.body["paid_after_minor"], 100);
+    let final_refund = create(
+        &owner,
+        &refunds,
+        json!({"method":"PLIN","amount_minor":100}),
+    );
+    assert_eq!(final_refund.body["paid_after_minor"], 0);
+    let list = seller.call("GET", &format!("{refunds}?limit=1"), None);
+    let cursor = list.body["next_cursor"].as_str().unwrap();
+    assert_ne!(
+        list.body["items"][0]["id"],
+        seller
+            .call("GET", &format!("{refunds}?limit=1&cursor={cursor}"), None)
+            .body["items"][0]["id"]
+    );
+    let cancel = create(
+        &owner,
+        &format!("{detail}/cancel"),
+        json!({"reason":"Devolución externa completa"}),
+    );
+    assert_eq!(cancel.body["order"]["commercial_status"], "CANCELLED");
+    assert_eq!(post(&owner, &refunds, money, refund_key).body, refund.body);
+    assert_eq!(
+        seller.call("GET", &payments, None).body["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 }

@@ -26,6 +26,11 @@ impl From<StoreError> for Failure {
                 ErrorCode::Conflict,
                 "La operación entra en conflicto con un registro anterior",
             ),
+            StoreError::ReservationPaymentExpired => (
+                409,
+                ErrorCode::Conflict,
+                "La reserva venció. Si recibiste el pago, gestiónalo por fuera y crea otra reserva si queda stock",
+            ),
             StoreError::Capacity => (
                 409,
                 ErrorCode::CapacityExceeded,

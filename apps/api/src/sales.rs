@@ -5,22 +5,29 @@ use crate::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use liveventas_application::{
-    sales::{ConfirmSale, OrderDetail, OrderPage, OrderSummary, SaleActor, SalesStore},
+    reservations::ReservationStore,
+    sales::{
+        ConfirmSale, OrderDetail, OrderLine, OrderPage, OrderQuota, OrderSummary, SaleActor,
+        SalesStore,
+    },
     StoreError,
 };
 use liveventas_contracts::{
-    sales::{
-        ConfirmSaleRequest, OrderList, OrderQuotaResponse, OrderResponse, SaleLineResponse,
-        SaleResponse,
-    },
+    reservations::{CreateOrderRequest, OrderIntentKind},
+    sales::{OrderList, OrderQuotaResponse, OrderResponse, SaleLineResponse, SaleResponse},
     ErrorCode,
 };
-use liveventas_domain::sales::{Cart, LineItem, SaleQuantity, MAX_LINES};
+use liveventas_domain::{
+    reservations::ReservationStatus,
+    sales::{Cart, LineItem, SaleQuantity, MAX_LINES},
+};
 use liveventas_persistence::sales::PgSales;
+use std::borrow::Cow;
 use uuid::Uuid;
 use worker::{Context, Env, Method, Request, Response};
 
 mod reports;
+mod reservations;
 mod settlement;
 
 fn failure(error: StoreError) -> Failure {
@@ -57,25 +64,38 @@ fn order_dto(order: OrderSummary) -> OrderResponse {
 fn sale_dto(sale: OrderDetail) -> SaleResponse {
     SaleResponse {
         order: order_dto(sale.order),
-        items: sale
-            .items
-            .into_iter()
-            .map(|line| SaleLineResponse {
-                variant_id: line.variant_id,
-                qty: line.qty,
-                unit_price_minor: line.unit_price_minor,
-                sku_snapshot: line.sku_snapshot,
-                name_snapshot: line.name_snapshot,
-            })
-            .collect(),
+        items: sale.items.into_iter().map(line_dto).collect(),
+    }
+}
+
+fn line_dto(line: OrderLine) -> SaleLineResponse {
+    SaleLineResponse {
+        variant_id: line.variant_id,
+        qty: line.qty,
+        unit_price_minor: line.unit_price_minor,
+        sku_snapshot: line.sku_snapshot,
+        name_snapshot: line.name_snapshot,
+    }
+}
+
+fn quota_dto(quota: OrderQuota) -> OrderQuotaResponse {
+    OrderQuotaResponse {
+        month_start: quota.month_start,
+        used: quota.used,
+        max_orders: quota.max_orders,
     }
 }
 
 fn page(req: &Request) -> AppResult<OrderPage> {
-    let url = req.url()?;
+    parse_page(req.url()?.query_pairs())
+}
+
+fn parse_page<'a>(
+    pairs: impl IntoIterator<Item = (Cow<'a, str>, Cow<'a, str>)>,
+) -> AppResult<OrderPage> {
     let mut after = None;
     let mut limit = None;
-    for (key, value) in url.query_pairs() {
+    for (key, value) in pairs {
         match key.as_ref() {
             "cursor" if after.is_none() && value.len() == 22 => {
                 let bytes = URL_SAFE_NO_PAD
@@ -99,6 +119,26 @@ fn page(req: &Request) -> AppResult<OrderPage> {
     })
 }
 
+fn order_page(req: &Request) -> AppResult<(OrderPage, bool, Option<ReservationStatus>)> {
+    let url = req.url()?;
+    let mut reservation = false;
+    let mut status = None;
+    let mut paging = Vec::new();
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "kind" if !reservation && value == "RESERVATION" => reservation = true,
+            "status" if status.is_none() => {
+                status = Some(ReservationStatus::parse(&value).map_err(|_| Failure::invalid())?);
+            }
+            _ => paging.push((key, value)),
+        }
+    }
+    if status.is_some() && !reservation {
+        return Err(Failure::invalid());
+    }
+    Ok((parse_page(paging)?, reservation, status))
+}
+
 fn paginate<T>(items: &mut Vec<T>, limit: usize, id: impl FnOnce(&T) -> Uuid) -> Option<String> {
     let more = items.len() > limit;
     items.truncate(limit);
@@ -111,7 +151,7 @@ fn paginate<T>(items: &mut Vec<T>, limit: usize, id: impl FnOnce(&T) -> Uuid) ->
     }
 }
 
-fn cart(request: &ConfirmSaleRequest) -> AppResult<Cart> {
+fn cart(request: &CreateOrderRequest) -> AppResult<Cart> {
     if request.customer_id.is_nil()
         || request.live_session_id.is_some_and(|id| id.is_nil())
         || request.items.is_empty()
@@ -144,6 +184,9 @@ pub async fn handle(
     match &segments[4..] {
         ["dashboard"] => reports::dashboard(req, env, ctx, user, tenant).await,
         ["orders", "export"] => reports::export(req, env, ctx, user, tenant).await,
+        ["reservation-settings"] => {
+            reservations::settings(req, env, ctx, user, tenant, request_id).await
+        }
         ["orders"] if req.method() == Method::Post => {
             let actor = SaleActor {
                 user,
@@ -151,45 +194,90 @@ pub async fn handle(
                 key: key(req)?,
                 request_id,
             };
-            let request: ConfirmSaleRequest = body(req).await?;
+            let request: CreateOrderRequest = body(req).await?;
             let cart = cart(&request)?;
             let mut client = connect(env, ctx).await?;
-            let sale = PgSales::new(&mut client)
-                .confirm(ConfirmSale {
-                    actor,
-                    id: Uuid::new_v4(),
-                    customer: request.customer_id,
-                    live_session: request.live_session_id,
-                    cart,
-                })
-                .await
-                .map_err(failure)?;
-            json(&sale_dto(sale), 201)
+            let command = ConfirmSale {
+                actor,
+                id: Uuid::new_v4(),
+                customer: request.customer_id,
+                live_session: request.live_session_id,
+                cart,
+            };
+            let mut store = PgSales::new(&mut client);
+            match request.kind {
+                OrderIntentKind::Sale => json(
+                    &sale_dto(store.confirm(command).await.map_err(failure)?),
+                    201,
+                ),
+                OrderIntentKind::Reservation => {
+                    let hold = store
+                        .hold(command)
+                        .await
+                        .map_err(reservations::creation_failure)?;
+                    json(&reservations::detail_dto(hold), 201)
+                }
+            }
         }
         ["orders"] => {
-            let page = page(req)?;
+            let (page, reservation, status) = order_page(req)?;
             let size = (page.limit - 1) as usize;
             let mut client = connect(env, ctx).await?;
-            let mut result = PgSales::new(&mut client).list(user, tenant, page).await?;
+            let mut store = PgSales::new(&mut client);
+            if reservation {
+                let result = store
+                    .list_reservations(user, tenant, request_id, page, status)
+                    .await?;
+                return json(&reservations::list_dto(result, size), 200);
+            }
+            let mut result = store.list(user, tenant, page).await?;
             let next_cursor = paginate(&mut result.items, size, |order| order.id);
             json(
                 &OrderList {
                     items: result.items.into_iter().map(order_dto).collect(),
                     next_cursor,
-                    quota: OrderQuotaResponse {
-                        month_start: result.quota.month_start,
-                        used: result.quota.used,
-                        max_orders: result.quota.max_orders,
-                    },
+                    quota: quota_dto(result.quota),
                 },
                 200,
             )
         }
         ["orders", id] => {
             let id = Uuid::parse_str(id).map_err(|_| Failure::invalid())?;
+            let url = req.url()?;
+            let mut query = url.query_pairs();
+            let reservation = match query.next() {
+                None => false,
+                Some((key, value))
+                    if key == "kind" && value == "RESERVATION" && query.next().is_none() =>
+                {
+                    true
+                }
+                _ => return Err(Failure::invalid()),
+            };
             let mut client = connect(env, ctx).await?;
-            let order = PgSales::new(&mut client).get(user, tenant, id).await?;
+            let mut store = PgSales::new(&mut client);
+            if reservation {
+                let hold = store.get_reservation(user, tenant, id).await?;
+                return json(&reservations::detail_dto(hold), 200);
+            }
+            let order = store.get(user, tenant, id).await?;
             json(&sale_dto(order), 200)
+        }
+        ["orders", id, endpoint @ ("refunds" | "confirm" | "cancel")] => {
+            let order = Uuid::parse_str(id).map_err(|_| Failure::invalid())?;
+            reservations::handle(
+                req,
+                env,
+                ctx,
+                settlement::Scope {
+                    user,
+                    tenant,
+                    order,
+                    request_id,
+                },
+                endpoint,
+            )
+            .await
         }
         ["orders", id, endpoint @ ("payments" | "fulfillment")] => {
             let order = Uuid::parse_str(id).map_err(|_| Failure::invalid())?;

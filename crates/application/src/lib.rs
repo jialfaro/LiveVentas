@@ -13,6 +13,7 @@ pub enum StoreError {
     NotFound,
     Forbidden,
     Conflict,
+    ReservationPaymentExpired,
     Capacity,
     Invalid,
     Unavailable,

@@ -17,6 +17,7 @@ pub(crate) const MIGRATIONS: &[(&str, &str)] = &[
     ("202612170004", "202612170004_order_operations.sql"),
     ("202612180001", "202612180001_reservation_holds.sql"),
     ("202612180002", "202612180002_reservation_settlement.sql"),
+    ("202612180003", "202612180003_reservation_settings.sql"),
 ];
 
 pub(crate) fn execute(program: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
@@ -649,6 +650,16 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
                 "public",
                 404,
             ),
+            (
+                "/rest/v1/reservation_settings_requests?select=key",
+                "liveventas_private",
+                406,
+            ),
+            (
+                "/rest/v1/reservation_settings_requests?select=key",
+                "public",
+                404,
+            ),
         ] {
             // Headers por stdin: tokens y claves no aparecen en argv ni logs.
             let input=format!("url = \"http://127.0.0.1:54321{path}\"\nheader = \"apikey: {key}\"\nheader = \"Authorization: Bearer {token}\"\nheader = \"Accept-Profile: {profile}\"\n");
@@ -723,7 +734,7 @@ pub fn test_data_api(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    println!("OK Data API: JWT A/B válidos en Auth; veinticuatro tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
+    println!("OK Data API: JWT A/B válidos en Auth; 25 tablas privadas no expuestas, ausentes de public, sin sesión/token falso denegados.");
     println!("No se ejecutó login/BFF ni se almacenaron/imprimieron tokens o claves.");
     Ok(())
 }

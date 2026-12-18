@@ -48,6 +48,69 @@ pub(super) enum Operation {
     ConfirmReservation,
     CancelReservation,
 }
+
+pub(super) enum LedgerKind {
+    Receipt,
+    Refund,
+}
+
+pub(super) async fn list_ledger(
+    client: &mut Client,
+    user: Uuid,
+    tenant: Uuid,
+    order: Uuid,
+    page: OrderPage,
+    kind: LedgerKind,
+) -> StoreResult<Vec<PaymentReceipt>> {
+    if !(1..=51).contains(&page.limit) {
+        return Err(StoreError::Invalid);
+    }
+    let tx = read_member(client, user, tenant).await?;
+    let scope = OrderScope::new(tenant, order);
+    let allowed = match kind {
+        // Los recibos se conservan visibles en cualquier estado de la reserva.
+        LedgerKind::Receipt => "(kind='RESERVATION' OR commercial_status='CONFIRMED')",
+        LedgerKind::Refund => "kind='RESERVATION'",
+    };
+    let order_query = format!(
+        "SELECT 1 FROM liveventas_private.orders
+         WHERE tenant_id=$1::uuid AND id=$2::uuid AND {allowed}"
+    );
+    if tx
+        .query_typed_opt(&order_query, &scope.params())
+        .await
+        .map_err(db)?
+        .is_none()
+    {
+        return Err(StoreError::NotFound);
+    }
+    let payment_kind = match kind {
+        LedgerKind::Receipt => "RECEIPT",
+        LedgerKind::Refund => "REFUND",
+    };
+    let [tenant, order] = scope.params();
+    let query = format!(
+        "SELECT {PAYMENT_COLUMNS} FROM liveventas_private.payment_entries
+         WHERE tenant_id=$1::uuid AND order_id=$2::uuid AND kind=$3 AND id>$4::uuid ORDER BY id LIMIT $5"
+    );
+    let rows = tx
+        .query_typed(
+            &query,
+            &[
+                tenant,
+                order,
+                (&payment_kind, Type::TEXT),
+                (&page.after.to_string(), Type::TEXT),
+                (&page.limit, Type::INT8),
+            ],
+        )
+        .await
+        .map_err(db)?;
+    let result = rows.iter().map(receipt).collect::<StoreResult<_>>()?;
+    tx.commit().await.map_err(db)?;
+    Ok(result)
+}
+
 impl Operation {
     fn name(self) -> &'static str {
         match self {
@@ -424,30 +487,7 @@ impl SettlementStore for PgSales<'_> {
         order: Uuid,
         page: OrderPage,
     ) -> StoreResult<Vec<PaymentReceipt>> {
-        if !(1..=51).contains(&page.limit) {
-            return Err(StoreError::Invalid);
-        }
-        let tx = read_member(self.client, user, tenant).await?;
-        let scope = OrderScope::new(tenant, order);
-        check_order(&tx, &scope).await?;
-        let [tenant, order] = scope.params();
-        let query=format!("SELECT {PAYMENT_COLUMNS} FROM liveventas_private.payment_entries
-                           WHERE tenant_id=$1::uuid AND order_id=$2::uuid AND kind='RECEIPT' AND id>$3::uuid ORDER BY id LIMIT $4");
-        let rows = tx
-            .query_typed(
-                &query,
-                &[
-                    tenant,
-                    order,
-                    (&page.after.to_string(), Type::TEXT),
-                    (&page.limit, Type::INT8),
-                ],
-            )
-            .await
-            .map_err(db)?;
-        let result = rows.iter().map(receipt).collect::<StoreResult<_>>()?;
-        tx.commit().await.map_err(db)?;
-        Ok(result)
+        list_ledger(self.client, user, tenant, order, page, LedgerKind::Receipt).await
     }
 
     async fn fulfillment_history(

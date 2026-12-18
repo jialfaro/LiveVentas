@@ -26,6 +26,7 @@ use uuid::Uuid;
 
 mod reports;
 mod reservation_ops;
+mod reservation_settings;
 mod settlement;
 
 pub struct PgSales<'a> {

@@ -7,7 +7,7 @@ use liveventas_application::{
     },
     live::{CloseLive, LiveActor, LiveStore, StartLive},
     reports::{ExportPage, SalesReports},
-    reservations::{ReservationOrder, ReservationStore},
+    reservations::{ReservationOrder, ReservationSettingsStore, ReservationStore},
     sales::{ConfirmSale, OrderPage, SaleActor, SalesStore},
     settlement::{ChangeFulfillment, RecordPayment, SettlementStore},
     StoreError,
@@ -17,7 +17,7 @@ use liveventas_domain::{
     customers::CustomerInput,
     inventory::AdjustmentReason,
     report_day::ReportDay,
-    reservations::PaymentIntent,
+    reservations::{PaymentIntent, ReservationTtl},
     sales::{Cart, LineItem, LiveChannel, LiveLabel, SaleQuantity},
     settlement::{Fulfillment, ManualPayment, PaymentMethod},
 };
@@ -1200,7 +1200,7 @@ async fn expiration_wins_against_late_payment_and_review_requires_explicit_owner
         ),
         right.get_reservation(user(1), shop, held)
     );
-    check_error(payment, StoreError::Conflict);
+    check_error(payment, StoreError::ReservationPaymentExpired);
     assert_eq!(read.unwrap().detail.order.commercial_status, "EXPIRED");
     assert_eq!(reservation_stock(shop, item), "2|0");
     assert_eq!(
@@ -1515,7 +1515,7 @@ async fn deposit_checks_the_database_deadline_after_waiting_for_the_order_lock()
             tx.commit().await.unwrap();
         },
     );
-    check_error(paid, StoreError::Conflict);
+    check_error(paid, StoreError::ReservationPaymentExpired);
     assert_eq!(
         store
             .get_reservation(user(1), shop, id)
@@ -1534,4 +1534,91 @@ async fn deposit_checks_the_database_deadline_after_waiting_for_the_order_lock()
         .trim(),
         "0"
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn ttl_change_replays_once_and_preserves_private_owner_audit() {
+    let shop = tenant().await;
+    let foreign = tenant().await;
+    seller(shop);
+    let mut a = connect().await;
+    let mut b = connect().await;
+    let actor = operator(shop, user(1));
+    let ttl = ReservationTtl::new(30).unwrap();
+    let mut left = PgSales::new(&mut a);
+    let mut right = PgSales::new(&mut b);
+    assert_eq!(
+        left.reservation_ttl(user(3), shop).await.unwrap(),
+        ReservationTtl::DEFAULT
+    );
+    let (first, replay) = tokio::join!(
+        left.set_reservation_ttl(actor, ttl),
+        right.set_reservation_ttl(actor, ttl)
+    );
+    assert_eq!(first.unwrap(), ttl);
+    assert_eq!(replay.unwrap(), ttl);
+    let new = ReservationTtl::new(15).unwrap();
+    assert_eq!(
+        left.set_reservation_ttl(operator(shop, user(1)), new)
+            .await
+            .unwrap(),
+        new
+    );
+    assert_eq!(left.set_reservation_ttl(actor, ttl).await.unwrap(), ttl);
+    check_error(
+        left.set_reservation_ttl(actor, new).await,
+        StoreError::Conflict,
+    );
+    check_error(
+        left.set_reservation_ttl(operator(shop, user(3)), new).await,
+        StoreError::Forbidden,
+    );
+    assert_eq!(left.reservation_ttl(user(1), shop).await.unwrap(), new);
+    assert_eq!(
+        admin(&format!(
+            "SELECT previous_ttl_minutes,ttl_minutes FROM liveventas_private.reservation_settings_requests
+            WHERE tenant_id='{shop}' AND key='{}';
+            SELECT count(*) FROM liveventas_private.audit_events
+            WHERE tenant_id='{shop}' AND event_type='RESERVATION_TTL_CHANGED';",
+            actor.key
+        )).trim(),
+        "1440|30\n2"
+    );
+
+    let tx = begin_identity(&mut a, user(3)).await.unwrap();
+    let requests = tx
+        .query(
+            "SELECT key FROM liveventas_private.reservation_settings_requests",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert!(requests.is_empty());
+    let rows = tx
+        .query(
+            "UPDATE liveventas_private.tenants SET reservation_ttl_minutes=60
+         WHERE id=$1::text::uuid RETURNING id",
+            &[&shop.to_string()],
+        )
+        .await
+        .unwrap();
+    assert!(rows.is_empty());
+    let result = tx
+        .execute(
+            "INSERT INTO liveventas_private.reservation_settings_requests
+           (tenant_id,actor_id,key,previous_ttl_minutes,ttl_minutes,request_id)
+         VALUES($1::text::uuid,$2::text::uuid,gen_random_uuid(),15,15,gen_random_uuid())",
+            &[&shop.to_string(), &user(3).to_string()],
+        )
+        .await
+        .unwrap_err();
+    code(result, "42501");
+    tx.rollback().await.unwrap();
+    let tx = begin_identity(&mut a, user(1)).await.unwrap();
+    let requests = tx.query(
+        "SELECT key FROM liveventas_private.reservation_settings_requests WHERE tenant_id=$1::text::uuid",
+        &[&foreign.to_string()]
+    ).await.unwrap();
+    assert!(requests.is_empty());
+    tx.rollback().await.unwrap();
 }

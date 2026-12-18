@@ -85,10 +85,29 @@ La última ejecución aislada y la regresión tras actualizar pasaron.
 Actualizar la migración junto con el binario de la API. Las escrituras de
 recibos deben incluir su posición en la cadena desde esta versión.
 
+## Evidencia de T009-E
+
+- `cargo xtask verify-clean-foundation` pasó en `liveventas-clean-525d8b5b`
+  con 43 pruebas de PostgreSQL y los recorridos HTTPS y Chrome existentes.
+  Los dos casos HTTPS nuevos completaron el pedido de S/ 80 y la conciliación
+  por vencimiento, incluidos permisos, CSRF, filtros, paginación, abonos,
+  devoluciones, cancelación y reintentos. La venta sin `kind` devolvió el
+  mismo resultado que el reintento con `kind=SALE` y la misma clave.
+- La prueba PostgreSQL del plazo verificó una sola escritura y auditoría ante
+  dos solicitudes concurrentes con la misma clave. La prueba HTTPS confirmó
+  que OWNER puede cambiar el plazo, que SELLER puede leerlo y que solo las
+  reservas nuevas adoptan el plazo vigente.
+- `cargo xtask migrate-foundation` verificó las nueve migraciones y conservó
+  los plazos de 220 tiendas de la base local de desarrollo. Pasaron 23 pruebas
+  de ventas y reservas sobre la base actualizada. `cargo xtask test-data-api`
+  confirmó que las 25 tablas siguen privadas. El SHA-256 de
+  `202612180003_reservation_settings.sql` es
+  `05ee656e7867e39f8871ab8c68d0a61e1542dcf81edd9e1bb6c737009f4ffa83`.
+- Pasaron formato, Clippy del Worker Wasm, persistencia nativa, pruebas HTTPS
+  y xtask, las guardas del repositorio y las dos pruebas de OpenAPI. El
+  contrato activo contiene 30 rutas y 38 operaciones.
+
 ## Integración prevista
 
-T009-E habilita las rutas de reservas y la configuración del TTL de tienda,
-actualiza OpenAPI y lleva los casos de PostgreSQL al recorrido HTTPS.
-
-T010 añade el recorrido en Chrome local, con datos sintéticos, en móvil y
-escritorio. [Contrato propuesto](contracts/README.md).
+T010 integra en Leptos los flujos de reservas y los prueba en Chrome local,
+en móvil y escritorio, con datos sintéticos. [Contrato de reservas](contracts/README.md).

@@ -1,7 +1,7 @@
-# Contrato propuesto de 004
+# Contrato de 004
 
-[OpenAPI de reservas](openapi.json) describe los cambios previstos. El
-[contrato activo](../../../contracts/openapi.json) refleja el Worker actual.
+[OpenAPI de reservas](openapi.json) documenta el recorte de 004. Las mismas
+rutas están incorporadas en el [contrato activo](../../../contracts/openapi.json).
 
 - POST orders con `kind=RESERVATION` crea la reserva con precio del servidor,
   estado HELD y fecha UTC. Sin `kind` sigue funcionando como venta inmediata.
@@ -17,7 +17,9 @@
 - POST confirm requiere saldo cero. POST cancel conserva la razón y cae en
   revisión si OWNER inicia la cancelación con dinero aún registrado.
 - GET reservation-settings lee el TTL de tienda. PATCH lo actualiza con
-  OWNER; afecta las altas siguientes. Unidad de configuración en minutos.
+  OWNER y afecta las altas siguientes. La unidad es el minuto y el valor
+  inicial es 1440. Reintentar la escritura con la misma clave devuelve el
+  resultado original.
 
 Mismo origen, sesión activa y respuestas privadas no almacenables. Las
 escrituras requieren CSRF e Idempotency-Key UUID. El saldo y el vencimiento

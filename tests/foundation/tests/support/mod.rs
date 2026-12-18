@@ -36,7 +36,7 @@ pub fn request(url: &str, method: &str, headers: &[(&str, String)], body: Option
             serde_json::from_str(&raw.body).expect("Respuesta JSON requerida")
         },
     };
-    validate_public_contract(url, method, &reply);
+    validate_public_contract(url, method, body, &reply);
     reply
 }
 pub fn request_raw(
@@ -106,7 +106,7 @@ pub fn request_raw(
     }
 }
 
-fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
+fn validate_public_contract(url: &str, method: &str, request: Option<&Value>, reply: &Reply) {
     use liveventas_contracts::*;
     let url = url::Url::parse(url).unwrap();
     let path = url.path();
@@ -147,12 +147,28 @@ fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
         }
     } else if path.ends_with("/dashboard") {
         serde_json::from_value::<sales::SalesDashboardResponse>(reply.body.clone()).is_ok()
+    } else if path.ends_with("/reservation-settings") {
+        serde_json::from_value::<reservations::ReservationSettingsResponse>(reply.body.clone())
+            .is_ok()
     } else if path.split('/').nth(4) == Some("orders") {
+        let reservation = if method == "GET" {
+            url.query_pairs()
+                .any(|(key, value)| key == "kind" && value == "RESERVATION")
+        } else {
+            request.is_some_and(|value| value["kind"] == "RESERVATION")
+        };
         if path.ends_with("/payments") {
             if method == "GET" {
                 serde_json::from_value::<sales::PaymentList>(reply.body.clone()).is_ok()
             } else {
                 serde_json::from_value::<sales::PaymentReceiptResponse>(reply.body.clone()).is_ok()
+            }
+        } else if path.ends_with("/refunds") {
+            if method == "GET" {
+                serde_json::from_value::<reservations::RefundList>(reply.body.clone()).is_ok()
+            } else {
+                serde_json::from_value::<reservations::RefundReceiptResponse>(reply.body.clone())
+                    .is_ok()
             }
         } else if path.ends_with("/fulfillment") {
             if method == "GET" {
@@ -162,7 +178,13 @@ fn validate_public_contract(url: &str, method: &str, reply: &Reply) {
                     .is_ok()
             }
         } else if method == "GET" && path.ends_with("/orders") {
-            serde_json::from_value::<sales::OrderList>(reply.body.clone()).is_ok()
+            if reservation {
+                serde_json::from_value::<reservations::ReservationList>(reply.body.clone()).is_ok()
+            } else {
+                serde_json::from_value::<sales::OrderList>(reply.body.clone()).is_ok()
+            }
+        } else if reservation || path.ends_with("/confirm") || path.ends_with("/cancel") {
+            serde_json::from_value::<reservations::ReservationResponse>(reply.body.clone()).is_ok()
         } else {
             serde_json::from_value::<sales::SaleResponse>(reply.body.clone()).is_ok()
         }
@@ -375,5 +397,44 @@ pub fn fixture_deactivate(tenant: uuid::Uuid, member: uuid::Uuid) {
     assert!(
         child.wait().unwrap().success(),
         "Fixture de revocación falló"
+    );
+}
+
+#[allow(dead_code)] // Solo la suite HTTPS de reservas necesita el vencimiento sintético.
+pub fn fixture_expire(tenant: uuid::Uuid, first: uuid::Uuid, second: uuid::Uuid) {
+    let container = std::env::var("LIVEVENTAS_TEST_DB_CONTAINER")
+        .unwrap_or_else(|_| "supabase_db_liveventas-foundation-local".into());
+    let sql = format!(
+        "WITH expired AS (
+           UPDATE liveventas_private.orders o
+           SET created_at=clock_timestamp()-interval '2 hours',expires_at=clock_timestamp()-interval '1 hour'
+           FROM liveventas_private.tenants t,auth.users u
+           WHERE o.tenant_id=t.id AND t.created_by=u.id AND t.id='{tenant}'
+             AND o.id IN ('{first}','{second}') AND o.kind='RESERVATION' AND o.commercial_status='HELD'
+             AND u.email ~ '^foundation-[0-9a-f]{{32}}@example\\.test$'
+           RETURNING o.id
+         ) SELECT count(*) FROM expired"
+    );
+    let output = Command::new("docker")
+        .args([
+            "exec",
+            &container,
+            "psql",
+            "-U",
+            "supabase_admin",
+            "-d",
+            "postgres",
+            "-X",
+            "-At",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            &sql,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && output.stdout == b"2\n",
+        "Fixture de vencimiento falló"
     );
 }

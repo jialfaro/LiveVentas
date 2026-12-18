@@ -30,11 +30,17 @@ fn allowed_methods(path: &str) -> Option<&'static str> {
                 {
                     "GET"
                 }
-                ["", "v1", "tenants", id, "orders", order, "payments" | "fulfillment"]
+                ["", "v1", "tenants", id, "orders", order, "payments" | "fulfillment" | "refunds"]
                     if !id.is_empty() && !order.is_empty() =>
                 {
                     "GET, POST"
                 }
+                ["", "v1", "tenants", id, "orders", order, "confirm" | "cancel"]
+                    if !id.is_empty() && !order.is_empty() =>
+                {
+                    "POST"
+                }
+                ["", "v1", "tenants", id, "reservation-settings"] if !id.is_empty() => "GET, PATCH",
                 ["", "v1", "tenants", id, "live-sessions", session, "close"]
                     if !id.is_empty() && !session.is_empty() =>
                 {

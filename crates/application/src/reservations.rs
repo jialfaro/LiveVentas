@@ -1,10 +1,14 @@
 //! Puerto de retención y consulta de reservas.
 use crate::{
-    sales::{OrderDetail, SaleActor},
+    sales::{OrderDetail, OrderPage, OrderQuota, OrderSummary, SaleActor},
     settlement::{PaymentReceipt, RecordPayment},
     StoreResult,
 };
-use liveventas_domain::{inventory::AdjustmentReason, reservations::PaymentIntent, Uuid};
+use liveventas_domain::{
+    inventory::AdjustmentReason,
+    reservations::{PaymentIntent, ReservationStatus, ReservationTtl},
+    Uuid,
+};
 use std::future::Future;
 
 pub use crate::sales::ConfirmSale as CreateReservation;
@@ -22,6 +26,17 @@ pub struct ReservationOrder {
     pub order: Uuid,
 }
 
+pub struct ReservationSummary {
+    pub order: OrderSummary,
+    pub expires_at: String,
+    pub confirmed_at: Option<String>,
+}
+
+pub struct ReservationListing {
+    pub items: Vec<ReservationSummary>,
+    pub quota: OrderQuota,
+}
+
 pub trait ReservationStore {
     fn hold(
         &mut self,
@@ -35,6 +50,15 @@ pub trait ReservationStore {
         order: Uuid,
     ) -> impl Future<Output = StoreResult<ReservationDetail>>;
 
+    fn list_reservations(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        request_id: Uuid,
+        page: OrderPage,
+        status: Option<ReservationStatus>,
+    ) -> impl Future<Output = StoreResult<ReservationListing>>;
+
     fn record_reservation_payment(
         &mut self,
         command: RecordPayment,
@@ -46,6 +70,14 @@ pub trait ReservationStore {
         command: RecordPayment,
     ) -> impl Future<Output = StoreResult<PaymentReceipt>>;
 
+    fn list_refunds(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+        order: Uuid,
+        page: OrderPage,
+    ) -> impl Future<Output = StoreResult<Vec<PaymentReceipt>>>;
+
     fn confirm_reservation(
         &mut self,
         command: ReservationOrder,
@@ -56,4 +88,18 @@ pub trait ReservationStore {
         command: ReservationOrder,
         reason: AdjustmentReason,
     ) -> impl Future<Output = StoreResult<ReservationDetail>>;
+}
+
+pub trait ReservationSettingsStore {
+    fn reservation_ttl(
+        &mut self,
+        user: Uuid,
+        tenant: Uuid,
+    ) -> impl Future<Output = StoreResult<ReservationTtl>>;
+
+    fn set_reservation_ttl(
+        &mut self,
+        actor: SaleActor,
+        ttl: ReservationTtl,
+    ) -> impl Future<Output = StoreResult<ReservationTtl>>;
 }

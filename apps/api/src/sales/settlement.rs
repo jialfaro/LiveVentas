@@ -12,13 +12,17 @@ use liveventas_application::{
     StoreError,
 };
 use liveventas_contracts::{
+    reservations::ReservationPaymentRequest,
     sales::{
         ChangeFulfillmentRequest, FulfillmentEventResponse, FulfillmentHistory, PaymentList,
-        PaymentReceiptResponse, RecordPaymentRequest,
+        PaymentReceiptResponse,
     },
     ErrorCode,
 };
-use liveventas_domain::settlement::{Fulfillment, ManualPayment, PaymentMethod};
+use liveventas_domain::{
+    reservations::PaymentIntent,
+    settlement::{Fulfillment, ManualPayment, PaymentMethod},
+};
 use liveventas_persistence::sales::PgSales;
 use uuid::Uuid;
 use worker::{Context, Env, Method, Request, Response};
@@ -35,7 +39,7 @@ pub(super) struct Scope {
     pub request_id: Uuid,
 }
 
-fn payment_dto(value: PaymentReceipt) -> PaymentReceiptResponse {
+pub(super) fn payment_dto(value: PaymentReceipt) -> PaymentReceiptResponse {
     PaymentReceiptResponse {
         id: value.id,
         order_id: value.order_id,
@@ -61,7 +65,7 @@ fn event_dto(value: FulfillmentEvent) -> FulfillmentEventResponse {
     }
 }
 
-fn write_error(error: StoreError, message: &'static str) -> Failure {
+pub(super) fn write_error(error: StoreError, message: &'static str) -> Failure {
     if error == StoreError::Conflict {
         Failure {
             status: 409,
@@ -71,6 +75,15 @@ fn write_error(error: StoreError, message: &'static str) -> Failure {
     } else {
         error.into()
     }
+}
+
+pub(super) fn manual_payment(
+    method: &str,
+    amount: i64,
+    reference: Option<&str>,
+) -> AppResult<ManualPayment> {
+    let method = PaymentMethod::parse(method).map_err(|_| StoreError::Invalid)?;
+    ManualPayment::new(method, amount, reference).map_err(|_| StoreError::Invalid.into())
 }
 
 pub(super) async fn handle(
@@ -110,24 +123,30 @@ pub(super) async fn handle(
                 request_id,
                 key: key(req)?,
             };
-            let request: RecordPaymentRequest = body(req).await?;
-            let method = PaymentMethod::parse(&request.method).map_err(|_| StoreError::Invalid)?;
-            let payment =
-                ManualPayment::new(method, request.amount_minor, request.reference.as_deref())
-                    .map_err(|_| StoreError::Invalid)?;
+            let request: ReservationPaymentRequest = body(req).await?;
+            let payment = manual_payment(
+                &request.method,
+                request.amount_minor,
+                request.reference.as_deref(),
+            )?;
+            let intent = if request.review_resolution {
+                PaymentIntent::ResolveReview
+            } else {
+                PaymentIntent::Regular
+            };
             let mut client = connect(env, ctx).await?;
             let entry = PgSales::new(&mut client)
-                .record_payment(RecordPayment {
+                .record_order_payment(RecordPayment {
                     actor,
                     order,
                     id: Uuid::new_v4(),
                     payment,
-                })
+                }, intent)
                 .await
                 .map_err(|error| {
                     write_error(
                         error,
-                        "El cobro supera el saldo o la clave ya se usó con otra solicitud",
+                        "Revisa el saldo, el estado del pedido o la clave de la solicitud. En revisión se requiere resolución explícita del OWNER",
                     )
                 })?;
             json(&payment_dto(entry), 201)
